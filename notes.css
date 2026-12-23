@@ -191,7 +191,18 @@ button:disabled{cursor:default}
 #ted-notes .td .titleline .pager{flex:none;white-space:nowrap}
 #ted-notes .td .endrow{padding-top:9px}
 #ted-notes .td .bodytext{padding:9px 0 10px;line-height:1.8}
-#ted-notes .td .bodytext .lead{display:none}
+#ted-notes .td .bodytext .short-answer{font-weight:500}
+#ted-notes .td .bodytext .followup{
+ margin:1.25em 0 .9em;
+ padding:.85em 1.1em 1em;
+ background:var(--paper2);
+ border-left:3px solid var(--hue);
+ border-radius:0 8px 8px 0;
+}
+#ted-notes .td .bodytext .followup h3{font-size:1em;margin:0 0 .45em;line-height:1.6;font-weight:650}
+#ted-notes .td .bodytext .followup h3 span{display:block;color:var(--hue);font-size:.8em;margin-bottom:.25em}
+#ted-notes .td .bodytext .followup p{margin:0}
+#ted-notes .td .bodytext .sources{display:flex;gap:.35em 1em;flex-wrap:wrap;margin:.85em 0 .4em}
 #ted-notes .td .bodytext p{margin-bottom:.85em}
 #ted-notes .td .bodytext :is(.ref,summary){font-size:13px;color:var(--hue)}
 #ted-notes .td .bodytext details{margin:8px 0}

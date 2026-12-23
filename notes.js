@@ -23,9 +23,9 @@ function btn(icon,attr,name){return '<button type="button" class="ico" '+attr+' 
 
  p.innerHTML='<button class="backdrop" data-menu aria-label="收起导航"></button><aside class="left"><button class="logo" data-cat="home">'+logo+'Ted’s Notes</button><nav class="links" aria-label="博客分类"></nav><div style="flex:1"></div><a class="who" target="_blank" rel="noopener" href="https://github.com/Ted0924"><div class="avatar">T</div><span>Ted0924<small>GitHub 主页</small></span>'+ic('external')+'</a></aside><main class="work"><header class="bar"><button class="ico mobile" data-menu aria-label="展开导航">'+ic('menu')+'</button><div class="crumb"></div><label class="find">'+ic('find')+'<input type="search" placeholder="搜索问题" aria-label="搜索问题"><span class="key">/</span></label><span class="split"></span><button class="ico theme" data-theme aria-label="切换主题"></button><a class="ico githubhead" target="_blank" rel="noopener" href="'+repo+'" aria-label="GitHub 仓库">'+ic('git')+'</a></header><div class="canvas" aria-live="polite"></div></main>';
 const src=root.querySelector('#library').content;
-const chapters=[...src.querySelectorAll('section')].map(n=>n.dataset.topic);
+const chapters=[...src.querySelectorAll('section[data-topic]')].map(n=>n.dataset.topic);
 const items=[...src.querySelectorAll('article')].map((el,i)=>({title:el.dataset.q,content:el.innerHTML,body:el.textContent,c:Math.floor(i/10)}));
-const deep=[...root.querySelector('#ted-main-source').content.querySelectorAll('section')];
+const deep=[...root.querySelector('#ted-main-source').content.querySelectorAll('section[data-title]')];
 items.push({title:'两个 Worker 都显示 completed，为什么一个失败了？',content:deep[0].innerHTML,c:17},{title:deep[11].dataset.title,content:deep[11].innerHTML,c:17});
 for(let j=1;j<=10;j++){items[169+j].content=deep[j].innerHTML;items[169+j].body=deep[j].textContent;}
 const groups=[['AI 与大模型',[0,1,2,3,4,5]],['工程与实践',[6,7,8,9]]];

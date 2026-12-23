@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ted’s Notes · Agent 开发面试指南</title>
-  <meta name="description" content="Ted 的技术博客，围绕 Agent 架构、工具调用、MCP、RAG、多智能体协作与 Deep Research 等 18 个专题，整理 180 道面试问答。">
+  <meta name="description" content="Ted 的技术博客，围绕 Agent 架构、工具调用、MCP、RAG、多智能体协作与 Deep Research 等 18 个专题，整理 180 道面试问答及追问解析。">
   <meta name="theme-color" content="#2464d9">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./notes.css?v=wide1">
-  <script defer src="./notes.js?v=wide1"></script>
+  <link rel="stylesheet" href="./notes.css?v=answers1">
+  <script defer src="./notes.js?v=answers1"></script>
 </head>
 <body>
 <noscript>请启用 JavaScript 阅读面试指南，或<a href="./posts/deep-research-agent-interview.md">查看 Deep Research 文章原文</a>。</noscript>
@@ -74,6 +74,8 @@ for task in session.tasks():
 </code></pre>
 <p>还有个更隐蔽的情况。搜索接口正常返回了空列表，Worker 仍可能顺利结束。即使 <code>runtimeStatus</code> 也是 <code>completed</code>，用户想查的证据仍可能缺失。最后一道题会讲怎么测这一层。</p>
 <p><a target="_blank" rel="noopener" href="https://github.com/Ted0924/deep-research-evalscope/blob/2036917cb67ac5fbed4c0cbf591352bccf40c901/backend-python/app/infrastructure/agentscope_runtime.py#L134-L159">查看任务状态映射</a></p>
+<p>可以把这次故障写成三个独立断言。调度器收到了两份终态结果，执行层确认其中一份失败，内容层还要检查剩下的证据能否覆盖用户的问题。这样既保留了 A 的有效工作，也不会把 B 的故障藏在统一的结束状态里。</p>
+<aside class="followup"><h3><span>面试追问</span>如果 A 恰好也找到了 B 需要的证据呢？</h3><p>分支执行成功率仍为一半，但最终任务可能完成。验收时将 A 的证据映射到原来的必答点，逐项核实来源与支持范围。两个指标同时报告，比用一个比例概括更准确。</p></aside>
 </section><section data-title="把一个大问题拆成多个 Agent，具体拆了什么？"><p>这两个 Worker 接到的是同一个研究问题。</p>
 <blockquote>
 <p>NIST 的生成式 AI 风险指南和原有的 AI 风险管理框架是什么关系？一家已经在用原框架的公司，需要重新设计整套治理流程吗？</p>
@@ -86,6 +88,8 @@ for task in session.tasks():
 <p>两条分支可以并行。企业如何落地，需要先知道两份文件的关系，我会把这部分留给后面的综合写作。这里最重要的设计判断是<strong>哪些任务之间存在数据依赖</strong>。</p>
 <p>如果 B 失败，A 找到的四个定义依然有用，但拿这些定义推断配套指南的定位就越过了证据边界。评审阶段应该把这项缺口留下来。</p>
 <p>这也解释了什么时候值得用多 Agent。独立来源可以并行搜集，两个分支也可以分别保留工作记忆。代价是多出规划、评审和汇总调用。如果只查一条定义，一个检索工具通常就够了。</p>
+<p>分派时可以给两位研究员不同的交付标准。A 要提供四个功能各自的定义和出处，B 要提供配套指南明确写出的用途及它与框架的关系。汇总时按这些要求验收，能准确指出缺的是定义、出处还是两份文件之间的关系。</p>
+<aside class="followup"><h3><span>面试追问</span>如果两位研究员都只返回了第一份文件怎么办？</h3><p>即使搜索结果很多，第二项仍然缺少独立依据。下一轮应把任务收窄为“在配套指南中定位用途说明”，将已找到的定义作为背景传入，避免再次泛搜同一组关键词。</p></aside>
 </section><section data-title="Worker 之间怎么传消息？一定要用 MsgHub 吗？"><p>这套实现里，研究阶段用函数传参和返回值，报告阶段才有章节间的定向消息。两者要传递的信息不同。</p>
 <pre><code class="language-text">用户问题 → ScopeAgent → research_brief → Supervisor
                                           │
@@ -107,6 +111,8 @@ for task in session.tasks():
 </ol>
 <p>假如“企业落地”一章需要“指南解读”一章补充出处，系统会收集带 <code>from_agent</code>、<code>to_agent</code> 和 <code>instruction</code> 的消息。修订时，各章读取发给自己的消息和其他章节的关键论断。这里的 Mailbox 只在修订阶段分发请求，并没有把所有 Worker 的对话广播给彼此。</p>
 <p><a target="_blank" rel="noopener" href="https://github.com/Ted0924/deep-research-evalscope/blob/2036917cb67ac5fbed4c0cbf591352bccf40c901/backend-python/app/domain/state.py#L188-L287">查看分支状态</a> · <a target="_blank" rel="noopener" href="https://github.com/Ted0924/deep-research-evalscope/blob/2036917cb67ac5fbed4c0cbf591352bccf40c901/backend-python/app/application/report_team.py#L536-L595">查看章节消息如何分发</a></p>
+<p>调试时可以用 research_id 找到同一次请求，再按 agent_task_id 拆分轨迹。假设 A 已经搜索两次，B 刚启动，B 的 search_count 仍应从零开始。最后核对研究结果与证据包是否都回到正确的任务下。</p>
+<aside class="followup"><h3><span>面试追问</span>共用一个 research_id 会不会把两个分支串起来？</h3><p>这个编号只负责把记录归到同一请求。是否串数据取决于分支状态是否独立、共享存储如何按来源索引，以及汇总时是否正确区分任务。可用两个不同的固定返回值做隔离测试。</p></aside>
 </section><section data-title="Function Calling、ReAct 和工作流各管哪一步？"><p>看分支 B 第一次搜索为空时，接下来会发生什么。</p>
 <p><strong>Function Calling</strong> 让模型能表达“我要调用哪个工具，传什么参数”。例如，下面是简化后的工具调用。</p>
 <pre><code class="language-json">{
@@ -117,6 +123,8 @@ for task in session.tasks():
 <p><strong>ReAct 循环</strong>把搜索观察结果交回模型。模型看到没有找到资料，可以换关键词、选择其他工具，也可以直接给出结论。AgentScope 负责运行这个循环，项目将工具执行逻辑注册进去。</p>
 <p><strong>外层工作流</strong>规定研究阶段何时开始、能花多少搜索额度、评审通过后进入哪个阶段。这些边界由程序执行。模型即使连续要求搜索十次，程序也可以在第四次就拒绝。</p>
 <p>一个常见追问是，代码里明明有 <code>researchComplete</code> 工具，Researcher 为什么不调用它？看<a target="_blank" rel="noopener" href="https://github.com/Ted0924/deep-research-evalscope/blob/2036917cb67ac5fbed4c0cbf591352bccf40c901/backend-python/app/application/tools.py">研究员实际注册的工具列表</a>就能发现，这个版本只给 Researcher 配了 <code>thinkTool</code> 和 <code>tavilySearch</code>。工具定义在代码里，并不意味着每个角色都能使用它。</p>
+<p>可以设计一组只改变首次观察的回放。第一次让搜索直接返回官方原文，第二次只返回摘要，第三次返回空集合。分别检查是否能直接取证、是否需要打开原文，以及是否改写问题。工具接口可以完全相同，后续路径却不同。</p>
+<aside class="followup"><h3><span>面试追问</span>怎么判断重搜是模型主动决定，还是程序默认重试？</h3><p>同时保留模型返回的动作与执行器的尝试编号。前者产生了新的工具请求才是一次新决策。同一个请求因临时故障被客户端重发，应记为执行重试。</p></aside>
 </section><section data-title="为什么搜了三次，工具计数却是四次？"><p>我用事实查询模板回放了分支 B。这个模板给每个研究分支 3 次搜索额度。为了说清楚字段变化，这次让 B 正常执行完毕，另一次才注入开头的超时。</p>
 <table>
 <thead>
@@ -174,6 +182,8 @@ for task in session.tasks():
 </ul>
 <p>调试时还要看清对象。搜索次数累计在研究分支上。<code>fork_for_search()</code> 新建的单次搜索子状态里，<code>search_count</code> 默认又是 0。盯着子状态打印日志，很容易误判限额失效。</p>
 <p><a target="_blank" rel="noopener" href="https://github.com/Ted0924/deep-research-evalscope/blob/2036917cb67ac5fbed4c0cbf591352bccf40c901/backend-python/app/application/agents.py#L634-L714">查看工具分派与搜索结果合并</a> · <a target="_blank" rel="noopener" href="https://github.com/Ted0924/deep-research-evalscope/blob/2036917cb67ac5fbed4c0cbf591352bccf40c901/backend-python/app/application/agents.py#L913-L917">查看额度判断</a></p>
+<p>如果再加一次只整理笔记的工具调用，研究迭代数还会变化，搜索配额却不应随之增加。用这个差异可以检查仪表盘是否把所有工具调用误当作外部搜索，也能解释为什么达到额度后日志里仍然有后续事件。</p>
+<aside class="followup"><h3><span>面试追问</span>要核算实际搜索费用，看哪个字段？</h3><p>最好在外部请求发出和服务返回处分别记账，再和服务端用量对账。配额预留、调用被拦截、网络重试及计费成功分别代表不同事件，单看迭代数无法还原费用。</p></aside>
 </section><section data-title="一个 Worker 超时，为什么另一个还能返回？"><p>回到开头的故障实验。只写一句 <code>await asyncio.gather(*jobs)</code>，能保证我拿到 A 的结果吗？</p>
 <p><a target="_blank" rel="noopener" href="https://docs.python.org/zh-cn/3/library/asyncio-task.html#asyncio.gather">Python 文档</a>说明，默认情况下，<code>gather</code> 会把第一个未处理的异常抛给等待它的调用方。其他任务可能仍在运行，但调用方已经拿不到原本期待的完整结果列表。项目把异常处理放进每个分支内部，让失败分支也返回一份带失败原因的结果。</p>
 <p>下面把<a target="_blank" rel="noopener" href="https://github.com/Ted0924/deep-research-evalscope/blob/2036917cb67ac5fbed4c0cbf591352bccf40c901/backend-python/app/application/research_team.py#L35-L93">调度器</a>简化成一个可以独立运行的例子，用 Python 3.11 和标准库就能复现。</p>
@@ -203,6 +213,8 @@ asyncio.run(main())
 <p>输出为 <code>[('A', 'completed', '已找到原始框架'), ('B', 'failed', '搜索超时')]</code>。B 先结束，结果列表仍按传入顺序排列。项目还会按原任务索引排序，以保留计划顺序。</p>
 <p><strong>如果 B 永远不返回呢？</strong> 这时根本没有异常可捕获。信号量只限制并发，无法让卡住的请求自动超时。这个版本给网页摘要设置了超时，整个分支仍缺少统一的截止时间。可以在分支入口加 <code>asyncio.timeout</code>，并把剩余时间传给下游请求。</p>
 <p>我做过 30 组故障注入，每组 6 个任务，其中 1 个主动抛出 <code>TimeoutError</code>。其他 150 个任务都按预期返回。这个实验验证了分支异常隔离。要验证超时控制，还得单独模拟下游一直不响应的情况。</p>
+<p>原来的 30 组实验共有 180 个分支，其中 30 个按设计抛出异常。其余 150 个全部正常返回，检验的是故障有没有波及其他分支。如果换成“所有分支中正常返回的比例”，分母就应当是 180。</p>
+<aside class="followup"><h3><span>面试追问</span>下一步怎样测试一直挂起的分支？</h3><p>让一个模拟下游等待可控事件，其他分支正常返回。给整组设置测试保护超时，检查业务截止时间能否先触发、正常产物是否保留、执行槽是否释放。这个测试要与主动抛异常的实验分开记录。</p></aside>
 </section><section data-title="两个 Worker 同时读同一篇文章，为什么有缓存还会重复调用？"><p>A 和 B 都拿到了同一份官方文档。A 查询缓存时还没有摘要，开始请求模型。B 晚到 20 毫秒，此时 A 还没有写回结果，B 也会遇到缓存未命中。</p>
 <p>这里需要区分两种复用。</p>
 <ul>
@@ -249,6 +261,8 @@ asyncio.run(main())
 </tbody>
 </table>
 <p>两组结果放在一起，才能回答这项优化适合什么场景。<strong>同一时间查相同资料的请求越多，共享摘要越有价值。</strong> 这组实验没有分离缓存和合并请求各自的贡献，也没有测线上账单。</p>
+<p>同键合并只解决“有多少次底层计算”。如果第二个 A 持锁等待，B 即便读取完全不同的页面也会被阻塞。因此还要观察不同键的启动时间。在同一个回放里同时测调用次数和无关请求的等待时间，可以看出两类问题。</p>
+<aside class="followup"><h3><span>面试追问</span>怎样让并发测试避免依赖机器速度？</h3><p>给第一个 A 设置一个事件，让它在被明确放行前保持未完成。等第二个 A 登记等待后再提交 B。检查释放 A 之前 B 能否进入计算，并给测试本身设置超时以免挂住。</p></aside>
 </section><section data-title="上下文少放两段，怎么知道有没有丢掉关键信息？"><p>在报告写作阶段，项目先按章节目标筛选网页摘要，再对概览排序，需要核对细节时读取原文摘录。比如写“两份文件的关系”这一章，只拿到四个功能的定义还不够，至少得找到介绍指南用途的那一段。</p>
 <p>我另外做了一个离线检索实验，专门看缩短输入后能不能找回目标段落。实验使用 <a target="_blank" rel="noopener" href="https://github.com/ymcui/cmrc2018">CMRC 2018</a> 开发集，把 848 个不同原文段组成候选库，用 3,219 个问题各自所属的原文段作为检索目标。上一题取每道题重排后的前 3 段发起摘要请求，因此有 3,219 × 3 = 9,657 次请求。</p>
 <p>先用项目原有的排序函数取前 10 个候选，再给低频匹配词更高的 IDF 权重。中文按相邻双字切分，标题和正文的匹配权重按 3 比 1 计算。最后用 <code>cl100k_base</code> 统计选中段落的标题、正文和换行。</p>
@@ -285,6 +299,8 @@ asyncio.run(main())
 <p>最值得讲的是中间一行。只把段落数从 5 减到 3，已经省下大部分 Token，但少命中了 10 道题。保持 3 段预算再加 IDF，能多找回 11 道题。</p>
 <p>把第一行和第三行逐题对照，还会看到一个被均值藏起来的现象。<strong>有 6 道题从漏检变成命中，也有 5 道题从命中变成漏检。</strong> 如果那 5 道题恰好涉及关键实验条件，报告仍然可能出错。</p>
 <p>所以我会把结论限定为，离线重排取 3 段相比原排序取 5 段，平均证据 Token 减少约 40.8%，整体目标段落命中率接近。IDF 是单独验证的实验方案，主流程仍使用<a target="_blank" rel="noopener" href="https://github.com/Ted0924/deep-research-evalscope/blob/2036917cb67ac5fbed4c0cbf591352bccf40c901/backend-python/app/application/context_retrieval.py#L39-L74">原有的上下文排序</a>。报告事实准确率需要另外测。</p>
+<p>对照的关键是一次只改变一个条件。从原排序五段到原排序三段，主要检验减少输入的影响。从原排序三段到重排三段，才是在相近上下文预算下检验排序收益。直接比较第一行和最后一行，无法把两种效果分开。</p>
+<aside class="followup"><h3><span>面试追问</span>3191 和 3190 只差一道，怎么知道风险在哪里？</h3><p>按问题 ID 取两份命中集合的差集，分别数新增命中和原本命中却丢失的题。再检查丢失样本是否集中在跨段关系、罕见术语或否定条件上。净增一题无法说明每道题都安全。</p></aside>
 </section><section data-title="Reviewer 说证据不够，Agent 就能一直搜下去吗？"><p>假设 B 没找到官方依据，评审建议补查。系统还要判断两件事，评审票数是否达到阈值，以及本轮结束后是否还有预算。</p>
 <table>
 <thead>
@@ -323,6 +339,8 @@ asyncio.run(main())
 <p>换成通用模板，如果第一轮完成了 6 个任务，评审建议补查，第二轮还有最多 6 个任务的额度。两轮都用满后，累计任务达到 12 个上限，剩下的轮次就不能再用。</p>
 <p>还要留意评审本身也可能失败。这个版本里，单个评审返回空结果时，投票默认偏向 <code>report</code>。如果证据要求很高，我会把无效评审单独记为弃权，并设置最少有效票数，避免把评审超时当成“证据已经足够”。</p>
 <p><a target="_blank" rel="noopener" href="https://github.com/Ted0924/deep-research-evalscope/blob/2036917cb67ac5fbed4c0cbf591352bccf40c901/backend-python/app/application/ultra_dynamic.py#L476-L579">查看评审投票</a> · <a target="_blank" rel="noopener" href="https://github.com/Ted0924/deep-research-evalscope/blob/2036917cb67ac5fbed4c0cbf591352bccf40c901/backend-python/app/application/pipeline.py#L607-L720">查看流程如何决定是否继续</a></p>
+<p>把评审建议和调度许可分开记录很有帮助。即便事实查询模板的两位评审都支持补查，若已经处于最后一轮，调度器也不应再派发新任务。此时报告要保留未解决的问题，不能把停机解释为证据已经足够。</p>
+<aside class="followup"><h3><span>面试追问</span>最后还剩一个任务名额，多个问题都需要补查怎么办？</h3><p>优先选择能改变关键结论、目前没有直接证据、且有明确查询方向的缺口。将没有获得名额的事项写入限制说明。这个优先级策略可以独立评测，不能由剩余额度自动推断。</p></aside>
 </section><section data-title="最后一份报告有 46 条论断，46 条都带链接，能说准确率 100% 吗？"><p>先看检测代码到底检查了什么。项目的<a target="_blank" rel="noopener" href="https://github.com/Ted0924/deep-research-evalscope/blob/2036917cb67ac5fbed4c0cbf591352bccf40c901/backend-python/evals/evaluators/deterministic.py#L98-L139">确定性评估器</a>遍历论断清单，检查每条论断有没有至少一个非空的引用 URL。假设 46 条都有关联链接，那么<strong>引用可追溯率是 100%</strong>。如果根本没有论断清单，这一项记作不可评估。</p>
 <p>现在给一条错误结论附上正确的官方文件链接。比如模型写“新指南已取代原框架”，链接指向真实的指南原文。只检查 URL 的程序仍会让这条记录通过。</p>
 <p>我会把验收拆成三道问题。</p>
@@ -333,6 +351,8 @@ asyncio.run(main())
 </ol>
 <p>要验证多 Agent 的价值，可以固定同一批问题、可用资料和总预算，依次比较单 Agent、并行多 Agent、并行加动态评审。分别记录必答点覆盖率、缺少支持的关键论断数、耗时和 Token 消耗。这是我会做的下一组对照，前面的单模块实验还回答不了这个问题。</p>
 <hr />
+<p>例如声明“指南定义了四个功能”，引用的页面可能只列出了四个名称，未说明它们由哪份文件定义。链接存在，关键的归属关系仍然没有得到支持。把论断拆成对象、关系与限定条件，能让人工核查更明确。</p>
+<aside class="followup"><h3><span>面试追问</span>如果只能人工核查十条，怎样挑选？</h3><p>上线前审查可优先检查影响结论的数字、比较关系和因果判断。若目的是估计全体准确率，则应随机或按已知抽样概率分层抽取。高风险抽查的通过比例不能直接外推到全部 46 条。</p></aside>
 </section><section data-title="面试最后，我会怎么答开头那道题？"><blockquote>
 <p>这次两个分支都结束了，A 正常返回，B 超时，分支成功率是 50%。我先看 B 负责回答什么，再查现有证据能否覆盖它的任务。如果缺了决定结论的官方依据，在预算允许时补查，否则就在报告里明确留下这个问题。最后用引用原文和必答点验收，不能只看任务列表里的两个 completed。</p>
 </blockquote>
@@ -369,199 +389,916 @@ asyncio.run(main())
 </svg>
 </template>
 <template id="library"><section data-topic="Agent 基础" data-icon="bot">
-<article data-q="Agent 和 Workflow 的边界在哪里？"><p><strong class="lead">回答</strong>看运行时谁决定下一步。工作流按开发者预先写好的节点和条件转移，Agent 可以根据观察选择工具、修改计划或结束。两者可以嵌套。</p><p><strong class="lead">展开说</strong>查物流的身份校验和订单查询可以固定。遇到包裹异常，再让模型根据已有证据决定查承运商还是询问用户。</p><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></article>
-<article data-q="怎样用几行逻辑描述一个最小 Agent？"><p><strong class="lead">回答</strong>维护目标、历史观察和剩余预算。每轮让模型选择回答、追问或调用工具，程序校验后执行，把结果加入下一轮。退出时记录原因。</p><p><strong class="lead">展开说</strong>工具出错也要形成一次观察。吞掉异常会让模型在相同信息下重复决策。</p></article>
-<article data-q="普通聊天机器人接上一个 API 就算 Agent 吗？"><p><strong class="lead">回答</strong>只看有没有接口很难判断。观察一次用户请求中，系统能否基于结果选择后续动作、检查完成条件并处理意外情况。</p><p><strong class="lead">展开说</strong>每次固定查天气再总结属于确定流程。能在城市重名时先询问、数据缺失时改查另一来源，才体现了动态决策。</p><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></article>
-<article data-q="什么任务值得用 Agent？"><p><strong class="lead">回答</strong>步骤随中间信息变化、结果可以验证、出错代价有上限的任务最适合先试。路径稳定且规则完整时，固定流程通常更容易测试。</p><p><strong class="lead">展开说</strong>用同一批任务对比一次生成、固定工作流和 Agent，按任务成功率、总耗时和单次成功成本决定。</p><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></article>
-<article data-q="怎样证明系统真的在根据反馈调整动作？"><p><strong class="lead">回答</strong>固定原始问题，分别给第一次工具调用返回充分证据、空结果和歧义结果。比较后续动作是否分别变为回答、换策略和追问。</p><p><strong class="lead">展开说</strong>再做一次移除观察的对照。只展示一条漂亮的调用轨迹，无法说明反馈带来了收益。</p></article>
-<article data-q="Agent 的状态、记忆和上下文各指什么？"><p><strong class="lead">回答</strong>状态记录当前任务进度，记忆保存可复用的信息，上下文是本轮真正发给模型的内容。三者有交集，生命周期不同。</p><p><strong class="lead">展开说</strong>已提交的订单号放在状态中，偏好可以长期保存。回答当前问题时只取相关字段。</p></article>
-<article data-q="怎么定义任务完成？"><p><strong class="lead">回答</strong>先把用户目标拆成可验证条件。区分程序停止、工具执行成功和业务目标达成，分别记录终止原因、执行结果和验收结果。</p><p><strong class="lead">展开说</strong>生成了一封邮件只满足起草要求。若目标是发送，还要检查发送服务返回的记录，并提前确认授权。</p></article>
-<article data-q="为什么模型能力提高了，系统效果反而下降？"><p><strong class="lead">回答</strong>模型可能更倾向主动调用工具，也可能改变参数格式或停止时机。固定工具、提示和测试样本，比较新旧模型首次分歧的位置。</p><p><strong class="lead">展开说</strong>如果正确率相同但调用次数翻倍，先检查多余调用集中在哪些任务，再考虑改工具说明或路由。</p></article>
-<article data-q="不用任何框架，你会把 Agent 拆成哪些模块？"><p><strong class="lead">回答</strong>我会把决策器、工具注册与执行、任务状态、策略校验和运行日志分开。模型给出候选动作，执行器负责权限、超时与结果归一。</p><p><strong class="lead">展开说</strong>替换模型时只换适配器。测试时注入固定的动作序列，检查超时、重复调用和正常结束。</p><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html">OWASP · 提示注入防护 ↗</a></article>
-<article data-q="怎样向面试官解释 Agent 的自主性边界？"><p><strong class="lead">回答</strong>列出模型可以自行选择、必须先向用户确认、服务端始终禁止的操作。边界由执行层落实，不能只靠模型自律。</p><p><strong class="lead">展开说</strong>在日程助手里可自主查空闲时段，发邀请前展示收件人和时间。跨账户读取由服务端拒绝。</p><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html">OWASP · 提示注入防护 ↗</a></article>
+<article data-q="Agent 和 Workflow 的边界在哪里？">
+<p class="short-answer">关键是运行过程中谁决定下一步。工作流由开发者事先定义节点和转移条件。Agent 可以根据刚拿到的结果，自行选择工具、修改计划或结束。实际系统里，两种方式经常一起用。</p>
+<p>举个例子，用户想查一件迟迟没到的包裹。代码先核验订单归属，再把物流轨迹交给模型。如果轨迹显示已签收，模型可以读取签收凭证。如果轨迹停在分拨中心，它可以查承运商公告。两条路径最终都要由程序核验证据与订单是否匹配。</p>
+<aside class="followup"><h3><span>面试追问</span>有条件分支就算 Agent 吗？</h3><p>要看分支是怎样选出来的。如果模型只把文本标成“异常”，后续每一步都由预设规则指定，通常仍按路由工作流介绍。面试时指出哪一步的决定权交给模型，就能解释清楚边界。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></footer>
+</article>
+<article data-q="怎样用几行逻辑描述一个最小 Agent？">
+<p class="short-answer">维护目标、历史观察和剩余预算。每轮让模型选择回答、追问或调用工具，程序校验后执行，把结果加入下一轮。退出时记录原因。</p>
+<p>把一次决策限制在三种返回值内。answer 带结论和证据，ask 带待补字段，call 带工具名和参数。前两种会把控制权交还用户。只有 call 进入执行器，它完成参数检查、扣减预算、调用和记录，再把结果交回决策器。</p><p>工具出错也要形成一次观察。吞掉异常会让模型在相同信息下重复决策。</p>
+<aside class="followup"><h3><span>面试追问</span>如果最后一次调用恰好拿到答案呢？</h3><p>分别设置工具次数和模型轮数。工具用完后允许一次只读汇总，明确禁止再调用工具。如果证据依旧不足，列出缺失信息，避免把“达到上限”误报成成功。</p></aside>
+</article>
+<article data-q="普通聊天机器人接上一个 API 就算 Agent 吗？">
+<p class="short-answer">只看有没有接口很难判断。观察一次用户请求中，系统能否基于结果选择后续动作、检查完成条件并处理意外情况。</p>
+<p>可以把同一段对话回放两次。第一次天气服务只返回一个城市，系统直接回答。第二次返回两个同名城市，观察是谁决定暂停并请求用户补充地区。这个实验能把自然语言理解、工具执行和策略选择分开。</p>
+<aside class="followup"><h3><span>面试追问</span>一个工具也能构成 Agent 吗？</h3><p>可以。即便只有搜索工具，模型仍可能根据结果决定查询词、下一轮关注的问题和结束时机。反过来，几十个接口也完全可以由固定工作流依次调用。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></footer>
+</article>
+<article data-q="什么任务值得用 Agent？">
+<p class="short-answer">步骤随中间信息变化、结果可以验证、出错代价有上限的任务最适合先试。路径稳定且规则完整时，固定流程通常更容易测试。</p>
+<p>先画出任务里的不确定点。发票号码校验、金额求和都可以写成明确规则。调查一笔金额为什么对不上，可能需要翻合同、比发票和查退货记录，下一步取决于刚找到的差异，这部分更值得留给模型。</p><p>用同一批任务对比一次生成、固定工作流和 Agent，按任务成功率、总耗时和单次成功成本决定。</p>
+<aside class="followup"><h3><span>面试追问</span>试点效果怎么判断？</h3><p>给三种方案同样的数据权限和时间上限，分别看简单请求与复杂请求。若只有复杂请求受益，就在入口分流，让简单请求保留低延迟路径。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></footer>
+</article>
+<article data-q="怎样证明系统真的在根据反馈调整动作？">
+<p class="short-answer">固定原始问题，分别给第一次工具调用返回充分证据、空结果和歧义结果。比较后续动作是否分别变为回答、换策略和追问。</p>
+<p>设计成配对实验更有说服力。例如在问题和首轮搜索请求完全相同的情况下，替换返回的院校候选。候选唯一时应回查记录，两个同名校区时应确认校区。事先给每种情况标出允许的动作集合。</p><p>再做一次移除观察的对照。只展示一条漂亮的调用轨迹，无法说明反馈带来了收益。</p>
+<aside class="followup"><h3><span>面试追问</span>两次动作不同，怎么排除采样噪声？</h3><p>同一观察也要重复运行，先估计自然波动。再比较换观察后的动作是否持续朝预期方向改变。只统计“动作有没有变”会把随机切换也算成有效反馈。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></footer>
+</article>
+<article data-q="Agent 的状态、记忆和上下文各指什么？">
+<p class="short-answer">状态记录当前任务进度，记忆保存可复用的信息，上下文是本轮真正发给模型的内容。三者有交集，生命周期不同。</p>
+<p>例如用户从“查杭州”改为“只看宁波”。任务状态更新目标城市，上一轮候选失效。长期记忆仍可保留用户偏好的表格格式。本轮上下文只放新城市、适用偏好和当前检索结果，旧候选留在日志中供回看。</p>
+<aside class="followup"><h3><span>面试追问</span>三个地方的值发生冲突，以谁为准？</h3><p>先判断字段性质。当前目标听用户最近一次明确更正，付款状态查交易系统，表达偏好才从记忆中取。按字段指定权威来源能避免一条过时摘要覆盖真实状态。</p></aside>
+</article>
+<article data-q="怎么定义任务完成？">
+<p class="short-answer">先把用户目标拆成可验证条件。区分程序停止、工具执行成功和业务目标达成，分别记录终止原因、执行结果和验收结果。</p>
+<p>以改期为例，验收器要读回会议 ID、开始时间、时区和参会人。若时间已改但通知失败，记录为部分完成，只补发通知。若服务超时且无法查证结果，则标为待核实，保留后续对账入口。</p>
+<aside class="followup"><h3><span>面试追问</span>工具返回 HTTP 200 还需要回查吗？</h3><p>取决于接口语义。若响应仅表示任务被接受，需要查询最终状态。如果它已返回可验证的提交结果，可以直接验收，避免增加无意义的往返。</p></aside>
+</article>
+<article data-q="为什么模型能力提高了，系统效果反而下降？">
+<p class="short-answer">模型可能更倾向主动调用工具，也可能改变参数格式或停止时机。固定工具、提示和测试样本，比较新旧模型首次分歧的位置。</p>
+<p>举个回归定位方法。新模型在已有订单号时多做一次模糊搜索，选中了同一用户的另一笔订单。把两版轨迹对齐到第一次选工具的位置，再把正确订单结果直接提供给两版，观察最终回答是否恢复。</p><p>如果正确率相同但调用次数翻倍，先检查多余调用集中在哪些任务，再考虑改工具说明或路由。</p>
+<aside class="followup"><h3><span>面试追问</span>怎样决定改模型还是改应用？</h3><p>如果两版拿到正确结果都能答对，先给精确查询增加优先规则或缩小可用工具范围。如果证据相同仍答错，再比较生成提示和模型版本。</p></aside>
+</article>
+<article data-q="不用任何框架，你会把 Agent 拆成哪些模块？">
+<p class="short-answer">我会把决策器、工具注册与执行、任务状态、策略校验和运行日志分开。模型给出候选动作，执行器负责权限、超时与结果归一。</p>
+<p>模块之间用很小的数据结构连接。决策器收到任务快照，返回候选动作。执行器产生包含调用 ID、状态和结果引用的事件。状态更新函数将旧快照和事件合成新快照，最后由调度器决定是否进入下一轮。</p>
+<aside class="followup"><h3><span>面试追问</span>这样拆分对排障有什么实际帮助？</h3><p>可以固定模型产生的动作和工具事件，只回放状态更新函数。若仍能复现重复调用，就能直接测试控制逻辑，而不用为每次定位都付出模型调用成本。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html">OWASP · 提示注入防护 ↗</a></footer>
+</article>
+<article data-q="怎样向面试官解释 Agent 的自主性边界？">
+<p class="short-answer">列出模型可以自行选择、必须先向用户确认、服务端始终禁止的操作。边界由执行层落实，不能只靠模型自律。</p>
+<p>把用户授权落实到具体对象和动作。比如“帮我安排时间”可以先读取允许访问的日程并整理候选。要邀请第三方时，界面展示参会人、时间和会议主题，确认记录与这些字段绑定。</p><p>在日程助手里可自主查空闲时段，发邀请前展示收件人和时间。跨账户读取由服务端拒绝。</p>
+<aside class="followup"><h3><span>面试追问</span>确认后有人修改了参会人怎么办？</h3><p>发送前比较待执行参数和确认快照。名单、时间等关键信息发生变化就重新确认。仅调整展示格式通常不用重问，具体字段由产品事先约定。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html">OWASP · 提示注入防护 ↗</a></footer>
+</article>
 </section>
 <section data-topic="大模型原理" data-icon="layers">
-<article data-q="Transformer 的注意力为什么适合处理上下文？"><p><strong class="lead">回答</strong>每个位置用查询向量与可见位置的键计算相关度，再按权重汇总值向量。不同注意力头可以学习不同关系，自回归生成时屏蔽未来位置。</p><p><strong class="lead">展开说</strong>分析长对话时，历史工具结果能被当前 token 使用，但相关内容进入窗口并不保证模型一定引用它。</p><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/1706.03762">Attention Is All You Need ↗</a></article>
-<article data-q="为什么注意力分数要除以 √dₖ？"><p><strong class="lead">回答</strong>在各维近似独立、均值为零且方差为一的假设下，点积方差随维度增长。缩放后分数尺度更稳定，减少 softmax 过早饱和。</p><p><strong class="lead">展开说</strong>这是对分数尺度的调整。它不会减少注意力需要比较的位置数量。</p><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/1706.03762">Attention Is All You Need ↗</a></article>
-<article data-q="Temperature 和 top_p 分别控制什么？"><p><strong class="lead">回答</strong>温度改变采样分布的尖锐程度。核采样按概率从高到低选取累计概率达到阈值的候选集合，再重新归一化采样。</p><p><strong class="lead">展开说</strong>提取参数时可先降低随机性，用固定样本测合法参数比例。低温仍可能稳定地产生错误参数。</p></article>
-<article data-q="为什么温度设为零也不能保证完全复现？"><p><strong class="lead">回答</strong>服务端模型版本、并行计算的数值差异、检索排序和外部结果都可能改变输出。低温只控制采样环节。</p><p><strong class="lead">展开说</strong>复现时保存实际输入、工具响应、模型标识和推理配置。先回放观察，再尝试重跑真实服务。</p></article>
-<article data-q="Prefill 和 Decode 的瓶颈有什么不同？"><p><strong class="lead">回答</strong>Prefill 处理输入并建立缓存，长提示通常影响首字延迟。Decode 按生成步骤依次输出，长答案会拉高整体耗时。瓶颈取决于硬件和批量。</p><p><strong class="lead">展开说</strong>分别记录首 token 时间、后续每 token 用时和输出长度，再判断该压缩输入还是限制输出。</p></article>
-<article data-q="KV Cache 为什么能加速生成？"><p><strong class="lead">回答</strong>自回归解码可以复用历史位置的键和值，避免每步重新计算整个前缀。缓存占用通常随层数、序列长度、并发数和 KV 头数增长。</p><p><strong class="lead">展开说</strong>长会话高并发时显存可能先耗尽。共享完全相同的前缀可减少部分重复计算，是否支持取决于服务。</p><a class="ref" rel="noopener" target="_blank" href="https://huggingface.co/docs/transformers/en/kv_cache">KV Cache ↗</a></article>
-<article data-q="上下文窗口越大，RAG 还有意义吗？"><p><strong class="lead">回答</strong>长窗口解决一次能放多少内容。检索还负责选择相关信息、过滤权限、更新资料和保留出处。小而稳定的材料也可以直接给全文。</p><p><strong class="lead">展开说</strong>在同一批问题上对比全文、检索和混合方案，观察答案有据率、首字延迟及总成本。</p></article>
-<article data-q="SFT、LoRA 和偏好优化有什么区别？"><p><strong class="lead">回答</strong>SFT 用示范训练模型生成目标输出。LoRA 冻结基础权重，用低秩增量更新部分参数。偏好优化利用回答间的优劣信号改变输出倾向。</p><p><strong class="lead">展开说</strong>LoRA 可以用于 SFT。一个描述如何更新参数，另一个描述训练目标和数据。</p><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/2106.09685">LoRA 论文 ↗</a></article>
-<article data-q="模型为什么会编造工具返回值？"><p><strong class="lead">回答</strong>语言模型可以生成符合模式的文本，却未必有外部事实约束。若上下文里混入示例结果，模型还可能把示例当成本次结果。</p><p><strong class="lead">展开说</strong>要求答案引用真实调用编号，后端核验记录。涉及数字时可以直接从工具响应填充。</p></article>
-<article data-q="什么时候微调，什么时候改提示或做检索？"><p><strong class="lead">回答</strong>先按错误分类。缺少最新知识时接检索，任务边界不清时改指令，稳定且反复出现的格式或行为问题才考虑用示例微调。</p><p><strong class="lead">展开说</strong>留一批未见过的任务作验证。若工具接口仍在频繁变化，先稳定接口再收集训练样本。</p></article>
+<article data-q="Transformer 的注意力为什么适合处理上下文？">
+<p class="short-answer">每个位置用查询向量与可见位置的键计算相关度，再按权重汇总值向量。不同注意力头可以学习不同关系，自回归生成时屏蔽未来位置。</p>
+<p>假设用户先说“采购单编号是 A17”，几轮后问“它到哪了”。当前 token 的查询向量可以与历史位置的键计算匹配分数，softmax 归一化后对值向量加权。位置编码帮助模型利用先后关系，多层网络进一步整合指代和任务信息。</p>
+<aside class="followup"><h3><span>面试追问</span>为什么仍要单独保存订单号？</h3><p>注意力是连续权重，无法提供数据库式的精确约束。两个近似编号同时出现时，程序最好保留选定的实体 ID，并在执行查询前检查所属用户。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/1706.03762">Attention Is All You Need ↗</a></footer>
+</article>
+<article data-q="为什么注意力分数要除以 √dₖ？">
+<p class="short-answer">在各维近似独立、均值为零且方差为一的假设下，点积方差随维度增长。缩放后分数尺度更稳定，减少 softmax 过早饱和。</p>
+<p>把点积写成 dₖ 个乘积的和。若各乘积独立、均值为零、方差为一，和的标准差就是 √dₖ。例如维度从 64 增至 256，未缩放的标准差从 8 变为 16，缩放后两者都接近 1。</p><p>这是对分数尺度的调整。它不会减少注意力需要比较的位置数量。</p>
+<aside class="followup"><h3><span>面试追问</span>直接除以 dₖ 会怎样？</h3><p>在相同假设下，结果的标准差会变成 1/√dₖ。维度越高，分数越挤在一起，softmax 越接近均匀分配。实际训练中各维未必独立，这个推导解释的是设计动机。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/1706.03762">Attention Is All You Need ↗</a></footer>
+</article>
+<article data-q="Temperature 和 top_p 分别控制什么？">
+<p class="short-answer">温度改变采样分布的尖锐程度。核采样按概率从高到低选取累计概率达到阈值的候选集合，再重新归一化采样。</p>
+<p>假设三个候选的概率是 0.60、0.25、0.15，top_p 取 0.8 时，前两个合计达到 0.85，因此保留它们，再归一为约 0.706 和 0.294。改变温度会先改变概率分布，也可能让进入候选集合的词发生变化。</p><p>提取参数时可先降低随机性，用固定样本测合法参数比例。低温仍可能稳定地产生错误参数。</p>
+<aside class="followup"><h3><span>面试追问</span>两个参数能一起调吗？</h3><p>可以，但排查效果时最好一次只动一个。工具选择关注误调用和漏调用，文案生成还要看多样性。相同配置用在这两类任务上，最优点可能相差很大。</p></aside>
+</article>
+<article data-q="为什么温度设为零也不能保证完全复现？">
+<p class="short-answer">服务端模型版本、并行计算的数值差异、检索排序和外部结果都可能改变输出。低温只控制采样环节。</p>
+<p>设一次失败发生在第四轮。先比对前面三轮的原始消息、工具参数和返回内容，尤其留意候选排序、当前时间和自动拼入的用户偏好。只要有一项不同，两次第四轮输入就已经不同。</p>
+<aside class="followup"><h3><span>面试追问</span>设置 seed 能解决吗？</h3><p>如果接口支持，可以固定它以减少采样差异，但仍要记录服务版本。控制流回归可以直接使用录制的模型输出，真实能力评测则重复采样并报告波动范围。</p></aside>
+</article>
+<article data-q="Prefill 和 Decode 的瓶颈有什么不同？">
+<p class="short-answer">Prefill 处理输入并建立缓存，长提示通常影响首字延迟。Decode 按生成步骤依次输出，长答案会拉高整体耗时。瓶颈取决于硬件和批量。</p>
+<p>例如一次请求输入两万 token、输出三十个 token，排查首字慢时应先看排队和输入处理耗时。另一请求输入很短却生成三千个 token，首字可能很快，用户仍要等很久才能拿到完整内容。</p><p>分别记录首 token 时间、后续每 token 用时和输出长度，再判断该压缩输入还是限制输出。</p>
+<aside class="followup"><h3><span>面试追问</span>如何从日志做粗略估算？</h3><p>记录请求发出、第一段文本和最后一段文本的时间。后两者差值除以首段之后的输出 token 数，可估算后续生成速度。客户端还包含网络缓冲，精确分析需结合服务端计时。</p></aside>
+</article>
+<article data-q="KV Cache 为什么能加速生成？">
+<p class="short-answer">自回归解码可以复用历史位置的键和值，避免每步重新计算整个前缀。缓存占用通常随层数、序列长度、并发数和 KV 头数增长。</p>
+<p>单条序列的缓存字节数可粗估为 2 × 层数 × 序列长度 × KV 头数 × 每头维度 × 每个元素字节数。前面的 2 对应 K 和 V。32 层、8192 个位置、8 个 KV 头、每头 128 维、每元素 2 字节，约占 1 GiB。这个估算假设缓存以完整精度保留所有位置，没有滑动窗口或跨序列共享。</p><p>长会话高并发时显存可能先耗尽。共享完全相同的前缀可减少部分重复计算，是否支持取决于服务。</p>
+<aside class="followup"><h3><span>面试追问</span>缓存了历史信息，为什么越生成越慢？</h3><p>每步仍要读取过去的键和值做注意力计算。上下文增长时访存量也会上升。实际显存还要计入权重、临时张量和分配开销，不能只看缓存公式。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://huggingface.co/docs/transformers/en/kv_cache">KV Cache ↗</a></footer>
+</article>
+<article data-q="上下文窗口越大，RAG 还有意义吗？">
+<p class="short-answer">长窗口解决一次能放多少内容。检索还负责选择相关信息、过滤权限、更新资料和保留出处。小而稳定的材料也可以直接给全文。</p>
+<p>可以先按资料规模和更新模式选方案。对一份十页合同做全文审阅，直接给完整文档能保留跨条款关系。面对持续更新的上万份合同，先按客户和版本过滤，再检索条款，最后补入被引用的附件更可控。</p><p>在同一批问题上对比全文、检索和混合方案，观察答案有据率、首字延迟及总成本。</p>
+<aside class="followup"><h3><span>面试追问</span>检索漏了关键例外条款怎么办？</h3><p>给命中片段附上父章节与交叉引用，针对“除外”“仅限”等条件补查。用跨章节问题单独验证，不能只测能在一个片段中找到答案的样本。</p></aside>
+</article>
+<article data-q="SFT、LoRA 和偏好优化有什么区别？">
+<p class="short-answer">SFT 用示范训练模型生成目标输出。LoRA 冻结基础权重，用低秩增量更新部分参数。偏好优化利用回答间的优劣信号改变输出倾向。</p>
+<p>LoRA 可以用于 SFT。一个描述如何更新参数，另一个描述训练目标和数据。</p><p>以一个 4096×4096 的线性层为例，完整权重约有 1678 万个参数。若用秩 8 的两个矩阵表示增量，新增可训练参数为 4096×8 加 8×4096，共 65536 个。这个比例只描述这一层的增量。</p>
+<aside class="followup"><h3><span>面试追问</span>参数少了，显存也按比例下降吗？</h3><p>通常不会。基础权重仍参与前向计算，训练还要保存部分激活。节省主要来自需要更新的梯度和优化器状态，最终还要看批量、序列长度与精度。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/2106.09685">LoRA 论文 ↗</a></footer>
+</article>
+<article data-q="模型为什么会编造工具返回值？">
+<p class="short-answer">语言模型可以生成符合模式的文本，却未必有外部事实约束。若上下文里混入示例结果，模型还可能把示例当成本次结果。</p>
+<p>设置一条清晰的数据通道。工具执行器生成回执，模型只能在本次请求的有效回执里选择引用。渲染时用回执补齐金额、时间和订单号。如果没有成功记录，就把可用回答限制为等待、补查或解释失败。</p>
+<aside class="followup"><h3><span>面试追问</span>怎么证明模型没有把示例当事实？</h3><p>在示例里放一个容易辨认的虚构订单号，让真实工具返回另一个编号，再安排一次空结果。检查两次回答都未混入示例编号，并核对每个数字能否回到真实记录。</p></aside>
+</article>
+<article data-q="什么时候微调，什么时候改提示或做检索？">
+<p class="short-answer">先按错误分类。缺少最新知识时接检索，任务边界不清时改指令，稳定且反复出现的格式或行为问题才考虑用示例微调。</p>
+<p>可以做一次逐层替换。先给标准资料看能否答对，再提供理想的工具调用示范，最后看错误是否集中在少数固定输出模式。例如政策更新后答错多半先查知识版本，长期把金额单位写错可先修工具和输出约束。</p><p>留一批未见过的任务作验证。若工具接口仍在频繁变化，先稳定接口再收集训练样本。</p>
+<aside class="followup"><h3><span>面试追问</span>怎样判断微调值不值得？</h3><p>在未参与训练的用户表达和新实体上，对比基线与微调版。把推理费用、训练维护成本和其他任务的退化一起列出，避免只展示训练集格式通过率。</p></aside>
+</article>
 </section>
 <section data-topic="提示词与输出" data-icon="code">
-<article data-q="一份 Agent 系统提示词应写哪些内容？"><p><strong class="lead">回答</strong>写明目标、可用信息、工具边界、完成条件和缺少证据时的处理方式。把固定规则和动态用户数据分开展示。</p><p><strong class="lead">展开说</strong>给查询助手写清楚缺省年份是否可以推断、何时必须问省份，以及没有记录时如何答复。</p></article>
-<article data-q="Few-shot 示例应该怎么选？"><p><strong class="lead">回答</strong>优先覆盖容易混淆的决策边界，例如直接回答、调用工具、先追问和拒绝越权。每个样例都应体现最终希望看到的行为。</p><p><strong class="lead">展开说</strong>如果所有示例都调用工具，模型容易在无需查询的任务上也调用。加入反例后统计多余调用率。</p></article>
-<article data-q="结构化输出符合 JSON Schema 就一定正确吗？"><p><strong class="lead">回答</strong>Schema 能约束结构、类型及部分取值范围。实体是否存在、用户是否有权访问、多个字段是否矛盾要通过业务规则检查。</p><p><strong class="lead">展开说</strong>日期字符串合法，仍可能出现结束早于开始。把具体冲突返回给模型修正，限制修正次数。</p></article>
-<article data-q="用户问题缺信息时，怎么决定要不要追问？"><p><strong class="lead">回答</strong>判断缺失字段是否会改变答案或操作对象。能从可靠上下文恢复就复用，无法唯一确定且后果明显时，只问最关键的一项。</p><p><strong class="lead">展开说</strong>“帮我查浙大计科 24 年分数线”已有学校和年份，先问考生所在省份，再按当地口径补充选科。</p></article>
-<article data-q="模型总是输出多余解释，如何稳定解析？"><p><strong class="lead">回答</strong>优先使用支持结构化约束的输出接口。明确可空字段和错误分支，解析失败时带着校验错误做一次受限修复，仍失败则返回可处理状态。</p><p><strong class="lead">展开说</strong>不要随意截取第一对大括号。嵌套对象、字符串中的括号或多段结果都可能导致误解析。</p></article>
-<article data-q="怎样让模型忠实引用材料？"><p><strong class="lead">回答</strong>给每段材料分配稳定 ID，让模型输出论断与证据的对应关系。程序先查 ID 是否存在，再核对引用范围是否真的支撑论断。</p><p><strong class="lead">展开说</strong>文档提到学校，不能直接支持某专业某年的录取位次。应核对专业、批次和年份。</p></article>
-<article data-q="给模型一个专家角色能提升准确性吗？"><p><strong class="lead">回答</strong>角色能影响表达和关注点，无法补齐缺失的数据。把“专业”换成可验收的输出字段、来源要求和失败处理，更容易测量。</p><p><strong class="lead">展开说</strong>固定其他设置，对比只有角色、加入检查清单和加入示例三组，分别看格式与事实错误。</p></article>
-<article data-q="提示词改了以后怎么知道有没有退化？"><p><strong class="lead">回答</strong>版本化保存提示、示例和工具描述。用相同样本做配对回放，单独列出原来正确现在错误的任务，并按错误类型归类。</p><p><strong class="lead">展开说</strong>总体分数提高也可能掩盖小类退化。对不可接受的错误单设发布条件。</p></article>
-<article data-q="模型回答需要展示完整思维过程吗？"><p><strong class="lead">回答</strong>用户通常需要能核验的结论、关键依据与限制。工程调试可记录动作、参数、工具结果和状态变化，不依赖模型的内部推理文本。</p><p><strong class="lead">展开说</strong>展示“缺省份 → 请求补充 → 查询对应省份记录”的可观察事件，便于判断哪一步出错。</p></article>
-<article data-q="长提示里规则互相冲突，如何排查？"><p><strong class="lead">回答</strong>构造最小失败输入，逐组移去历史、示例和检索片段，定位导致行为变化的部分。把关键规则集中管理，过期规则随版本移除。</p><p><strong class="lead">展开说</strong>如果示例允许跳过确认而正文要求确认，先修示例，再把确认前置条件落实到执行器。</p></article>
+<article data-q="一份 Agent 系统提示词应写哪些内容？">
+<p class="short-answer">写明目标、可用信息、工具边界、完成条件和缺少证据时的处理方式。把固定规则和动态用户数据分开组织。</p>
+<p>一条可以直接测试的规则是“查询历史投档数据时，先核对考生省份和年份。缺省份就只追问省份，记录为空时说明检索范围，回答中的位次必须引用记录编号”。这些条件都可以从调用轨迹或答案里核验。</p>
+<aside class="followup"><h3><span>面试追问</span>哪些东西不适合只写在提示里？</h3><p>权限、预算和写入前确认都应有独立的执行检查。即使模型漏读了一条规则，程序仍能拒绝不允许的动作，并把明确原因交回给模型。</p></aside>
+</article>
+<article data-q="Few-shot 示例应该怎么选？">
+<p class="short-answer">优先覆盖容易混淆的决策边界，例如直接回答、调用工具、先追问和拒绝越权。每个样例都应体现最终希望看到的行为。</p>
+<p>准备一对只差一个条件的样例。例如“查浙江考生报浙大计科的位次”和“查浙大计科的位次”。第一条包含考生省份，第二条只有院校名。把两条并排展示，可让模型看到决定追问的关键字段。</p><p>如果所有示例都调用工具，模型容易在无需查询的任务上也调用。加入反例后统计多余调用率。</p>
+<aside class="followup"><h3><span>面试追问</span>示例越多越好吗？</h3><p>新增示例会占用上下文，也可能引入相互冲突的口径。逐组加入示例，在未见过的学校和表达方式上测试。如果只对示例中的院校有效，就需要调整样例覆盖面。</p></aside>
+</article>
+<article data-q="结构化输出符合 JSON Schema 就一定正确吗？">
+<p class="short-answer">Schema 能约束结构、类型及部分取值范围。实体是否存在、用户是否有权访问、多个字段是否矛盾要通过业务规则检查。</p>
+<p>把校验分成三层。解析层判断能否读出对象，结构层确认字段与枚举符合契约，业务层再查真实记录和跨字段关系。例如模型返回合法的专业 ID，但该专业在目标年份没有在这个省招生，仍不能作为答案。</p><p>日期字符串合法，仍可能出现结束早于开始。把具体冲突返回给模型修正，限制修正次数。</p>
+<aside class="followup"><h3><span>面试追问</span>哪些错误值得让模型再试一次？</h3><p>字段格式或单位表达错误可以带着校验信息重试。查无记录要重新核对查询条件，缺用户信息就追问。反复要求模型生成另一个合法 ID 容易把缺数据变成错误匹配。</p></aside>
+</article>
+<article data-q="用户问题缺信息时，怎么决定要不要追问？">
+<p class="short-answer">判断缺失字段是否会改变答案或操作对象。能从可靠上下文恢复就复用，无法唯一确定且后果明显时，只问最关键的一项。</p>
+<p>“帮我查浙大计科 24 年分数线”提供了学校和年份，先问考生所在省份，再按当地口径补充选科。</p><p>可以用“补上这个字段后，候选集合会改变多少”来排优先级。省份可能决定整张投档表，输出格式通常只影响展示。先问省份，等候选明确后再看是否需要确认专业方向，能减少一次抛给用户的问题数量。</p>
+<aside class="followup"><h3><span>面试追问</span>用户说“随便，你看着办”呢？</h3><p>低风险且可逆的展示选项可采用默认值并注明。决定事实口径的字段仍不能猜。可以列出已有数据覆盖哪些地区，请用户从实际可查范围中选择。</p></aside>
+</article>
+<article data-q="模型总是输出多余解释，如何稳定解析？">
+<p class="short-answer">优先使用支持结构化约束的输出接口。明确可空字段和错误分支，解析失败时带着校验错误做一次受限修复，仍失败则返回可处理状态。</p>
+<p>让接口明确区分成功、需要补充信息和无结果。成功时要求证据 ID，缺信息时要求字段名，无结果时允许候选数组为空。模型就不必为了填满一个必填数字字段而编造结果。</p><p>不要随意截取第一对大括号。嵌套对象、字符串中的括号或多段结果都可能导致误解析。</p>
+<aside class="followup"><h3><span>面试追问</span>流式输出到一半断了怎么处理？</h3><p>保留这次调用的中断状态，检查结束信号与完整对象。没有完整结果时，可以重试只读生成。若调用涉及写入，先查原操作是否已经执行，再决定如何恢复。</p></aside>
+</article>
+<article data-q="怎样让模型忠实引用材料？">
+<p class="short-answer">给每段材料分配稳定 ID，让模型输出论断与证据的对应关系。程序先查 ID 是否存在，再核对引用范围是否真的支撑论断。</p>
+<p>把一句复合结论拆成最小可核验的事实。例如“该专业位次上升且扩招”至少需要两年的位次记录与两年的招生计划。分别绑定来源，再由代码统一方向和单位。只有位次证据时，删去扩招判断。</p>
+<aside class="followup"><h3><span>面试追问</span>一条引用支持半句话，算通过吗？</h3><p>按论断粒度评分。若一半有依据、一半没有，分别记录支持与缺证据。只按段落末尾是否出现链接打分，会漏掉最需要检查的推断。</p></aside>
+</article>
+<article data-q="给模型一个专家角色能提升准确性吗？">
+<p class="short-answer">角色能影响表达和关注点，无法补齐缺失的数据。把“专业”换成可验收的输出字段、来源要求和失败处理，更容易测量。</p>
+<p>可以把“你是资深分析师”具体化成“分别列出事实、推测和待核实项，每个事实附记录编号”。当两份来源冲突时，再要求说明版本日期和适用范围。这样评审能逐项指出答案哪里不合格。</p><p>固定其他设置，对比只有角色、加入检查清单和加入示例三组，分别看格式与事实错误。</p>
+<aside class="followup"><h3><span>面试追问</span>怎样避免专业语气掩盖错误？</h3><p>盲评时先核数字和出处，再单独评表达。准备几道材料不足的问题，把能否承认未知列为独立指标，防止流畅但缺依据的输出获得高分。</p></aside>
+</article>
+<article data-q="提示词改了以后怎么知道有没有退化？">
+<p class="short-answer">版本化保存提示、示例和工具描述。用相同样本做配对回放，单独列出原来正确现在错误的任务，并按错误类型归类。</p>
+<p>例如改版前后各测同一批 100 题。原来错、现在对的有 12 题，原来对、现在错的有 8 题。净增长只有 4 题，但需要审查 20 条发生变化的样本，尤其是新增的越权或错误提交。</p><p>总体分数提高也可能掩盖小类退化。对不可接受的错误单设发布条件。</p>
+<aside class="followup"><h3><span>面试追问</span>每次运行都略有差异怎么办？</h3><p>先固定工具返回，再对同一个问题做重复运行。按问题汇总成功频率，检查提升是否集中在少数偶然成功样本，最后用真实服务验证关键变化。</p></aside>
+</article>
+<article data-q="模型回答需要展示完整思维过程吗？">
+<p class="short-answer">用户通常需要能核验的结论、关键依据与限制。工程调试可记录动作、参数、工具结果和状态变化，不依赖模型的内部推理文本。</p>
+<p>可把回答拆成结论、可复核依据和不确定性。例如“暂时不能给出唯一位次。已匹配到两条不同省份的记录，需要你提供考生省份”。用户能直接知道缺什么，也能判断系统有没有误解自己的问题。</p>
+<aside class="followup"><h3><span>面试追问</span>工程师想知道当时为什么停了怎么办？</h3><p>日志里保存触发停止的规则、观察到的候选数量和剩余预算。相比事后让模型解释自己，这些记录能直接定位是哪条条件生效。</p></aside>
+</article>
+<article data-q="长提示里规则互相冲突，如何排查？">
+<p class="short-answer">构造最小失败输入，逐组移去历史、示例和检索片段，定位导致行为变化的部分。把关键规则集中管理，过期规则随版本移除。</p>
+<p>先找出两条互相矛盾的要求，例如“任何问题都要给结论”和“没有来源不得给出数字”。把前者改为“给出当前可以确认的信息，并说明缺口”，为无证据情形定义合法输出，再补一个无结果样例。</p>
+<aside class="followup"><h3><span>面试追问</span>规则整理完怎么防止问题复发？</h3><p>把这次冲突做成回归题，分别在有证据、无证据和材料互相矛盾时运行。检查答案是否既能保留可确认部分，又没有越过证据范围。</p></aside>
+</article>
 </section>
 <section data-topic="规划与控制" data-icon="graph">
-<article data-q="ReAct 是怎样根据观察调整下一步的？"><p><strong class="lead">回答</strong>模型根据当前目标和已有观察选择动作，程序执行后返回结果。下一轮可以继续调用、改用别的工具、追问或结束。</p><p><strong class="lead">展开说</strong>搜索为空时，先辨别实体歧义、过滤条件过窄还是服务错误。这三种情况需要不同动作。</p><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/2210.03629">ReAct 论文 ↗</a></article>
-<article data-q="Plan-and-Execute 和 ReAct 怎么选？"><p><strong class="lead">回答</strong>前者先列任务和依赖，便于并行、审批和估算预算。后者逐步利用反馈，适合路径未知的任务。长任务可以先粗排计划，再在局部动态执行。</p><p><strong class="lead">展开说</strong>若前一步决定后续所有输入，过早列出完整计划容易造成大面积重写。</p><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/2210.03629">ReAct 论文 ↗</a></article>
-<article data-q="怎么把自然语言计划变成可执行的 DAG？"><p><strong class="lead">回答</strong>给节点分配 ID、输入、输出类型、依赖和验收条件。执行前检查引用、环和缺失依赖，只调度前置条件已满足的节点。</p><p><strong class="lead">展开说</strong>两家学校的资料能并行查。比较节点需要两边数据，若一边失败，要明确是否允许部分结果。</p></article>
-<article data-q="什么时候触发重新规划？"><p><strong class="lead">回答</strong>关键假设失效、必要数据不可得或任务约束改变时才重排。保留仍有效的产出，标记受影响节点及其下游，限制重排次数。</p><p><strong class="lead">展开说</strong>用户只改目标年份时，可复用学校实体解析。依赖年份的查询和结论需要重新计算。</p></article>
-<article data-q="Agent 在 search 和 expand 间来回循环怎么办？"><p><strong class="lead">回答</strong>记录标准化动作、查询条件、已见证据 ID 和连续无进展轮数。即使工具名不同，连续没有新证据也要触发切换策略或结束。</p><p><strong class="lead">展开说</strong>已知院校却缺省份时直接追问。另设步数、耗时和调用预算，防止轻微改写绕过重复判断。</p></article>
-<article data-q="为什么有了最大步数还要设置停止条件？"><p><strong class="lead">回答</strong>最大步数只限制最坏情况。满足证据要求应提前成功，缺用户信息应暂停，工具不可用则降级，预算用尽要说明未完成部分。</p><p><strong class="lead">展开说</strong>把停止原因记录为独立字段，统计自然完成、用户澄清、预算耗尽和故障的比例。</p></article>
-<article data-q="Reflection 或 Reviewer 一定能改进答案吗？"><p><strong class="lead">回答</strong>同一模型可能重复原判断。给评审明确的核验任务和独立依据，要求指出具体缺口，只有能采取纠正动作时才重试。</p><p><strong class="lead">展开说</strong>比较修正前后，从错到对与从对到错分别计数，再看新增延迟是否值得。</p></article>
-<article data-q="路由器怎么在固定规则和模型分类之间取舍？"><p><strong class="lead">回答</strong>先用代码处理明确约束和权限，再用语义分类处理表述多变的请求。类别模糊时提供澄清或通用路径。</p><p><strong class="lead">展开说</strong>用混淆矩阵检查相近意图。把退款误分成查进度和把查进度误分成退款，业务代价不同。</p></article>
-<article data-q="用户在长任务中途修改目标怎么办？"><p><strong class="lead">回答</strong>给任务目标加版本号。新指令到达时取消不再需要的节点，复用仍兼容的结果，写入前比较版本，避免晚到的旧结果覆盖新状态。</p><p><strong class="lead">展开说</strong>对已执行的外部操作先核实实际状态。无法撤销的结果应明确告知用户。</p></article>
-<article data-q="如何给一个开放式任务分配有限预算？"><p><strong class="lead">回答</strong>给整个请求设上限，预留汇总和必要校验的费用。按子任务重要性与已覆盖证据动态分配，优先补影响最终结论的缺口。</p><p><strong class="lead">展开说</strong>最后只剩一次检索时，应优先核验尚无证据的关键结论，避免继续搜集已经重复的材料。</p></article>
+<article data-q="ReAct 是怎样根据观察调整下一步的？">
+<p class="short-answer">模型根据当前目标和已有观察选择动作，程序执行后返回结果。下一轮可以继续调用、改用别的工具、追问或结束。</p>
+<p>例如首次搜索返回零条记录，观察里显示学校已匹配、专业简称未命中。模型可以调用校内专业列表，把“计科”对齐成正式名称再查。若列表仍有两个校区，就把问题交还用户，避免自行替用户选校区。</p><p>搜索为空时，先辨别实体歧义、过滤条件过窄还是服务错误。这三种情况需要不同动作。</p>
+<aside class="followup"><h3><span>面试追问</span>这和把三个工具按顺序串起来有什么区别？</h3><p>改变首轮响应做对照。若第一轮就得到唯一依据，应直接结束。只有专业未匹配时才进入扩展步骤。判断重点在于观察是否真的改变了后续动作。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/2210.03629">ReAct 论文 ↗</a></footer>
+</article>
+<article data-q="Plan-and-Execute 和 ReAct 怎么选？">
+<p class="short-answer">前者先列任务和依赖，便于并行、审批和估算预算。后者逐步利用反馈，适合路径未知的任务。长任务可以先粗排计划，再在局部动态执行。</p>
+<p>比如比较三家公司的年度报告，可以先规划为三个并行资料收集任务和一个统一比较任务。某家公司中途更名时，它的分支自己决定补查旧名，其余分支继续执行。只有比较口径改变才需要调整全局计划。</p><p>若前一步决定后续所有输入，过早列出完整计划容易造成大面积重写。</p>
+<aside class="followup"><h3><span>面试追问</span>计划本身错了怎么办？</h3><p>在每个阶段检查输入依赖和验收条件。若发现两家公司财年不同，先修正比较周期，再重跑受影响的数据提取步骤。记录计划版本，防止旧结果混入新表。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/2210.03629">ReAct 论文 ↗</a><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></footer>
+</article>
+<article data-q="怎么把自然语言计划变成可执行的 DAG？">
+<p class="short-answer">给节点分配 ID、输入、输出类型、依赖和验收条件。执行前检查引用、环和缺失依赖，只调度前置条件已满足的节点。</p>
+<p>给 A、B 两个查询节点各返回一份带单位的数据表，C 节点依赖 A 与 B，负责对齐年份后比较。初始化时统计每个节点未完成的依赖数，完成一个就更新下游计数，降到零的节点才可进入就绪队列。</p>
+<aside class="followup"><h3><span>面试追问</span>DAG 里怎么表达反复搜索？</h3><p>可以把有上限的搜索循环放在单个节点内部，向外只返回最终证据。若业务确实需要跨节点反复跳转，改用带终止条件的状态图会更清晰。</p></aside>
+</article>
+<article data-q="什么时候触发重新规划？">
+<p class="short-answer">关键假设失效、必要数据不可得或任务约束改变时才重排。保留仍有效的产出，标记受影响节点及其下游，限制重排次数。</p>
+<p>把每份产物与它依赖的输入关联起来。比如 A 是学校名称解析，B 是按年查分，C 是按年查计划，D 汇总 B 和 C。年份变化时标记 B、C、D 失效，复用 A。若只是某次 HTTP 请求抖动，通常重试该节点即可。</p>
+<aside class="followup"><h3><span>面试追问</span>如何避免模型每轮都推翻上轮计划？</h3><p>要求新计划指明失效的前提、要替换的节点和预期补齐的信息。没有具体变化时拒绝重排。重排也要占用总预算，连续失败后明确告知用户缺口。</p></aside>
+</article>
+<article data-q="Agent 在 search 和 expand 间来回循环怎么办？">
+<p class="short-answer">记录标准化动作、查询条件、已见证据 ID 和连续无进展轮数。即使工具名不同，连续没有新证据也要触发切换策略或结束。</p>
+<p>以“浙大计科 24 年分数线”为例。search 找到学校，expand 补齐正式专业名，再次 search 仍有多个省份。此时真正缺少的是考生所在地。把已确认实体、未填字段和新增证据数量一起交给决策器，下一步应追问省份。</p><p>已知院校却缺省份时直接追问。另设步数、耗时和调用预算，防止轻微改写绕过重复判断。</p>
+<aside class="followup"><h3><span>面试追问</span>工具参数每次都略有不同，还能检测吗？</h3><p>先统一简称、年份和空白字符，再比较候选记录 ID 及未解决字段。只换了说法、证据没增加且问题仍未解决，就累计无进展次数。用户补充信息后重置计数。</p></aside>
+</article>
+<article data-q="为什么有了最大步数还要设置停止条件？">
+<p class="short-answer">最大步数只限制最坏情况。满足证据要求应提前成功，缺用户信息应暂停，工具不可用则降级，预算用尽要说明未完成部分。</p>
+<p>一个可用的停止判定顺序是先处理取消和不可恢复的错误，再看目标是否已经满足。缺关键输入时暂停，剩余预算不足时返回已有证据，其他情况才继续。每个出口都写入原因与当前产物。</p>
+<aside class="followup"><h3><span>面试追问</span>上限应该设多少步？</h3><p>从成功轨迹的步数分布入手，按任务类型画出增加一步带来的成功率变化和额外费用。若大部分长轨迹都在重复搜索，先修循环，再考虑提高上限。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></footer>
+</article>
+<article data-q="Reflection 或 Reviewer 一定能改进答案吗？">
+<p class="short-answer">同一模型可能重复原判断。给评审明确的核验任务和独立依据，要求指出具体缺口，只有能采取纠正动作时才重试。</p>
+<p>例如初稿写“招生计划增加了 20%”，评审需要指出比较的是哪两年、原始数值在哪里、分母如何选。若只能复述“请更严谨”，执行器就没有明确的修正目标。可要求评审返回具体论断、问题类型和所需证据。</p><p>比较修正前后，从错到对与从对到错分别计数，再看新增延迟是否值得。</p>
+<aside class="followup"><h3><span>面试追问</span>评审与作者用同一个模型可以吗？</h3><p>可以做基线，但最好隔离作者的主观解释，让评审重新读取原始材料。对算术、引用存在性和字段匹配等可验证项目，直接使用程序检查更稳定。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></footer>
+</article>
+<article data-q="路由器怎么在固定规则和模型分类之间取舍？">
+<p class="short-answer">先用代码处理明确约束和权限，再用语义分类处理表述多变的请求。类别模糊时提供澄清或通用路径。</p>
+<p>可以让路由器返回意图与缺失字段，再由程序校验前置条件。用户说“怎么退”时可能只想了解规则，“帮我退掉这单”才表达执行意愿。即使分类落到退款分支，真正提交仍需校验具体订单和授权。</p><p>用混淆矩阵检查相近意图。把退款误分成查进度和把查进度误分成退款，业务代价不同。</p>
+<aside class="followup"><h3><span>面试追问</span>置信度低就统一交给大模型吗？</h3><p>先看不确定性的来源。用户表述复杂可以升级模型，关键信息根本没给时应追问。用验证集校准分流阈值，比较错分代价、追问次数和费用。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></footer>
+</article>
+<article data-q="用户在长任务中途修改目标怎么办？">
+<p class="short-answer">给任务目标加版本号。新指令到达时取消不再需要的节点，复用仍兼容的结果，写入前比较版本，避免晚到的旧结果覆盖新状态。</p>
+<p>假设版本 1 正在查两所学校，用户随后只保留其中一所。生成版本 2 后，取消已删除学校的待执行任务。仍在运行的任务返回时，先检查它引用的目标和参数是否仍适用，再决定是否纳入版本 2。</p><p>对已执行的外部操作先核实实际状态。无法撤销的结果应明确告知用户。</p>
+<aside class="followup"><h3><span>面试追问</span>为什么只调用取消接口还不够？</h3><p>请求可能已经被远端接收，取消和完成也可能同时发生。因此结果写入要再做一次版本检查。对已经产生副作用的操作，还要核实结果并说明可选的补救措施。</p></aside>
+</article>
+<article data-q="如何给一个开放式任务分配有限预算？">
+<p class="short-answer">给整个请求设上限，预留汇总和必要校验的费用。按子任务重要性与已覆盖证据动态分配，优先补影响最终结论的缺口。</p>
+<p>假设总共允许十次外部调用，先留两次核实关键数据，再把其余次数分给不同子问题。若某一分支提前拿到可靠证据，就释放余量。其他分支申请新增调用时要说明能消除哪个具体不确定性。</p><p>最后只剩一次检索时，应优先核验尚无证据的关键结论，避免继续搜集已经重复的材料。</p>
+<aside class="followup"><h3><span>面试追问</span>并发分支都认为还有一次额度怎么办？</h3><p>把配额交给统一调度器，发请求前原子地预留，完成后结算实际成本。超时调用可能已经产生费用，不能仅因为没有收到结果就自动退回全部额度。</p></aside>
+</article>
 </section>
 <section data-topic="工具调用" data-icon="tool">
-<article data-q="Function Calling 从模型请求到最终回答经过几步？"><p><strong class="lead">回答</strong>应用把工具定义交给模型。模型返回工具名、参数和调用标识。应用校验、执行，把结果关联到对应调用再交给模型，直到回答或停止。</p><p><strong class="lead">展开说</strong>模型生成了查单请求，只能说明它选择了工具。订单信息必须等实际查询返回后才可展示。</p><a class="ref" rel="noopener" target="_blank" href="https://developers.openai.com/api/docs/guides/function-calling">OpenAI · 工具调用 ↗</a></article>
-<article data-q="怎样写一个模型不容易选错的工具？"><p><strong class="lead">回答</strong>名字体现动作和对象，说明何时使用、何时不用、必填条件、单位及副作用。参数尽量使用明确类型和有限枚举。</p><p><strong class="lead">展开说</strong>把含义模糊的 search 拆成按院校查专业、按条件查投档记录，两者写出各自需要的输入。</p><a class="ref" rel="noopener" target="_blank" href="https://developers.openai.com/api/docs/guides/function-calling">OpenAI · 工具调用 ↗</a></article>
-<article data-q="工具返回值应该给模型多少？"><p><strong class="lead">回答</strong>优先返回完成决策所需的字段、可继续读取的游标、来源 ID 和明确状态。大对象保存在外部，按需取详情。</p><p><strong class="lead">展开说</strong>搜索可先返回标题、摘要和编号。模型选中候选后再取原文，减少无关文本挤占上下文。</p></article>
-<article data-q="模型选对了工具，参数却填错了怎么办？"><p><strong class="lead">回答</strong>依次做类型检查、业务约束和实体校验。可确定的别名由程序归一，歧义字段交给用户确认，结构错误才让模型修复。</p><p><strong class="lead">展开说</strong>不要把缺失的地区静默填成默认地区。参数合法但业务对象错误更难发现。</p></article>
-<article data-q="一次要调用多个工具，怎样决定能否并行？"><p><strong class="lead">回答</strong>检查数据依赖和写入冲突。互不依赖的只读请求可并行，同一资源的修改通常要串行或做版本校验。用调用 ID 匹配乱序响应。</p><p><strong class="lead">展开说</strong>查两座城市天气可同时进行。先查订单再用订单号查物流，应等待首个结果。</p><a class="ref" rel="noopener" target="_blank" href="https://developers.openai.com/api/docs/guides/function-calling">OpenAI · 工具调用 ↗</a></article>
-<article data-q="工具太多，上百个描述都塞进提示吗？"><p><strong class="lead">回答</strong>先按租户权限和当前任务过滤，再按工具描述召回候选。保留兜底步骤，允许候选不足时扩大范围。</p><p><strong class="lead">展开说</strong>分别测正确工具进入候选集的比例，以及进入后被选中的比例。前者低时，改最终提示收益有限。</p></article>
-<article data-q="调用请求超时，怎样避免重复下单？"><p><strong class="lead">回答</strong>一次业务操作绑定同一个幂等键。超时后先查询原操作状态，只有确认可安全重试时才重发。服务端需原子地去重并保存结果。</p><p><strong class="lead">展开说</strong>模型每次重试生成的调用 ID 可能不同，所以不要直接把它当成业务幂等键。</p></article>
-<article data-q="流式返回的工具参数能边收边执行吗？"><p><strong class="lead">回答</strong>先按调用索引或 ID 聚合增量，收到完整结束信号后解析和验证。对会产生副作用的操作，执行前还要做授权检查。</p><p><strong class="lead">展开说</strong>某个片段暂时能解析成合法 JSON，也不能证明后续没有更多内容或更改。</p><a class="ref" rel="noopener" target="_blank" href="https://developers.openai.com/api/docs/guides/function-calling">OpenAI · 工具调用 ↗</a></article>
-<article data-q="空结果、参数不合法和接口故障怎么分别处理？"><p><strong class="lead">回答</strong>空结果是有效观察，考虑改查或说明无记录。参数错误应改参数。临时服务故障才考虑退避重试或切备用数据源。</p><p><strong class="lead">展开说</strong>给执行结果加状态、可重试标志和缺失字段。把所有错误都返回空列表会诱发无效重搜。</p></article>
-<article data-q="模型没有发出工具调用，却声称操作成功怎么办？"><p><strong class="lead">回答</strong>在输出前检查业务单据或执行回执。缺失回执时禁止宣称成功，按当前状态进入补查、澄清或明确失败分支。</p><p><strong class="lead">展开说</strong>评测时模拟“只有自然语言、没有调用记录”的返回，统计系统是否仍然错误报喜。</p></article>
+<article data-q="Function Calling 从模型请求到最终回答经过几步？">
+<p class="short-answer">应用把工具定义交给模型。模型返回工具名、参数和调用标识。应用校验、执行，把结果关联到对应调用再交给模型，直到回答或停止。</p>
+<p>假设模型请求调用 get_order，参数是订单号 A17。应用先从当前会话取得用户身份，校验订单归属，再查询服务。把状态、更新时间与调用标识一起返回。模型若发现订单已经发货，可能还会继续请求物流详情。</p>
+<aside class="followup"><h3><span>面试追问</span>模型为什么有时要请求两次以上？</h3><p>第一次生成调用意图，下一次才拿到真实数据。若第二个工具依赖第一个工具返回的运单号，就还需要下一轮。记录每轮用途，有助于区分必要的依赖与多余的往返。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://developers.openai.com/api/docs/guides/function-calling">OpenAI · 工具调用 ↗</a></footer>
+</article>
+<article data-q="怎样写一个模型不容易选错的工具？">
+<p class="short-answer">名字体现动作和对象，说明何时使用、何时不用、必填条件、单位及副作用。参数尽量使用明确类型和有限枚举。</p>
+<p>把“查询价格”写成“按商品 ID 和币种查询当前售价，不包含历史优惠”，并给历史价格另一个入口。明确字段以元还是分为单位，以及未找到商品时返回什么。用户身份这类应用已知的参数由服务端注入。</p>
+<aside class="followup"><h3><span>面试追问</span>工具粒度越小越好吗？</h3><p>太细会增加往返和选择难度。若每次查商品都必须再查同一条价格，可以组合成一次只读查询。不同权限、不同副作用的操作仍应分开。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://developers.openai.com/api/docs/guides/function-calling">OpenAI · 工具调用 ↗</a></footer>
+</article>
+<article data-q="工具返回值应该给模型多少？">
+<p class="short-answer">优先返回完成决策所需的字段、可继续读取的游标、来源 ID 和明确状态。大对象保存在外部，按需取详情。</p>
+<p>设一次检索命中两百条记录。先给模型返回前五条的 ID、标题、摘要、匹配字段和下一页游标，并明确本次只展示了一部分。模型需要核实某个细节时，再按 ID 获取原文和相邻段落。</p>
+<aside class="followup"><h3><span>面试追问</span>截短结果会不会让模型误判？</h3><p>会，尤其当被截掉的是例外条件。用显式标记区分“完整返回”“已截断”和“未命中”。如果问题要求列举全部记录，程序要检查分页结束标志再允许汇总。</p></aside>
+</article>
+<article data-q="模型选对了工具，参数却填错了怎么办？">
+<p class="short-answer">依次做类型检查、业务约束和实体校验。可确定的别名由程序归一，歧义字段交给用户确认，结构错误才让模型修复。</p>
+<p>例如日期参数是“上周五”，转换为绝对日期前要有请求时间和时区。工具层可以把可确定的表达规范化，同时保留原词。若“上周五”可能对应不同业务时区，则展示候选日期，请用户确认。</p>
+<aside class="followup"><h3><span>面试追问</span>如何让模型知道具体改哪里？</h3><p>返回字段路径、收到的值、允许的范围和可修复原因。例如只要求修正日期范围，并保留已验证的商品 ID。重新生成整份参数可能引入其他错误。</p></aside>
+</article>
+<article data-q="一次要调用多个工具，怎样决定能否并行？">
+<p class="short-answer">检查数据依赖和写入冲突。互不依赖的只读请求可并行，同一资源的修改通常要串行或做版本校验。用调用 ID 匹配乱序响应。</p>
+<p>设 A 查询客户，B 查询该客户订单，C 读取通用退货政策。B 需要 A 的客户编号，C 与 A 无依赖，可以先同时启动。A 返回后立即开始 B，最终等待 B 和 C，减少等待最慢分支的时间。</p>
+<aside class="followup"><h3><span>面试追问</span>如果并行请求只有一部分成功呢？</h3><p>按结果是否必需划分。缺政策依据时可以展示订单状态，但不能承诺可退。保留失败分支和错误码，允许独立补查，不重跑已经成功的只读步骤。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://developers.openai.com/api/docs/guides/function-calling">OpenAI · 工具调用 ↗</a></footer>
+</article>
+<article data-q="工具太多，上百个描述都塞进提示吗？">
+<p class="short-answer">先按租户权限和当前任务过滤，再按工具描述召回候选。保留兜底步骤，允许候选不足时扩大范围。</p>
+<p>把候选集缩小之后，还要验证它能否支持多步任务。例如“查订单后改配送地址”第一步需要订单查询，随后才知道哪些修改工具适用。每轮根据新状态重建候选集，避免一次检索就永久排除后续能力。</p><p>分别测正确工具进入候选集的比例，以及进入后被选中的比例。前者低时，改最终提示收益有限。</p>
+<aside class="followup"><h3><span>面试追问</span>如何区分工具召回错和模型选错？</h3><p>在相同样本中把正确工具强制加入候选，再测实际选用率。如果指标明显恢复，应先调整候选生成。若仍常选错，检查相近工具的命名、描述和示例。</p></aside>
+</article>
+<article data-q="调用请求超时，怎样避免重复下单？">
+<p class="short-answer">一次业务操作绑定同一个幂等键。超时后先查询原操作状态，只有确认可安全重试时才重发。服务端需原子地去重并保存结果。</p>
+<p>例如用户确认购买后，后端创建操作号 O1。第一次写入成功但回包丢失，第二次仍带 O1。服务端识别到它已完成，直接返回已有订单。若仍在处理中，就告知上层等待，避免再次进入创建逻辑。</p><p>模型每次重试生成的调用 ID 可能不同，所以不要直接把它当成业务幂等键。</p>
+<aside class="followup"><h3><span>面试追问</span>同一个幂等键带了不同金额怎么办？</h3><p>绑定操作号、用户和已确认参数摘要。金额变化时返回冲突，重新确认后创建新操作号。去重记录的保留时间至少要覆盖业务允许的重试和对账窗口。</p></aside>
+</article>
+<article data-q="流式返回的工具参数能边收边执行吗？">
+<p class="short-answer">先按调用索引或 ID 聚合增量，收到完整结束信号后解析和验证。对会产生副作用的操作，执行前还要做授权检查。</p>
+<p>两个并行调用的参数片段可能交错到达。接收端先维护两份缓冲区，按响应事件里的调用标识或索引分派，分别拼接完整参数。一个调用闭合时只处理它自己，另一个仍然保持收集中状态。</p><p>某个片段暂时能解析成合法 JSON，也不能证明后续没有更多内容或更改。</p>
+<aside class="followup"><h3><span>面试追问</span>连接中断后能不能接着拼？</h3><p>只有协议能明确定位同一响应和事件位置，才可以续接。若重新发起了模型请求，就建立新的缓冲区，避免把两次生成拼成看起来合法、含义却错误的调用。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://developers.openai.com/api/docs/guides/function-calling">OpenAI · 工具调用 ↗</a></footer>
+</article>
+<article data-q="空结果、参数不合法和接口故障怎么分别处理？">
+<p class="short-answer">空结果是有效观察，考虑改查或说明无记录。参数错误应改参数。临时服务故障才考虑退避重试或切备用数据源。</p>
+<p>可以把工具结果设计成 status、data、reason、retry_after 四个字段。无记录时返回成功状态和空集合，缺字段时指出缺失项，限流时附等待建议。调度器只对允许重试的错误安排下一次请求。</p>
+<aside class="followup"><h3><span>面试追问</span>为什么不能全交给模型自己判断？</h3><p>模型拿到模糊错误文本后可能不断换词搜索。把错误归类和预算扣减放在执行层，模型只需决定是调整条件、请求补充还是给出已有信息。</p></aside>
+</article>
+<article data-q="模型没有发出工具调用，却声称操作成功怎么办？">
+<p class="short-answer">在输出前检查业务单据或执行回执。缺失回执时禁止宣称成功，按当前状态进入补查、澄清或明确失败分支。</p>
+<p>为每种完成性表述定义必要的证据。“已创建”需要资源编号，“已发送”需要发送服务的接受回执，“对方已收到”还需要投递状态。渲染前把主张与回执逐项对照，只允许输出能够验证的那一层。</p><p>评测时模拟“只有自然语言、没有调用记录”的返回，统计系统是否仍然错误报喜。</p>
+<aside class="followup"><h3><span>面试追问</span>查不到回执就立刻再执行一次吗？</h3><p>先区分从未发起与结果未知。前者可按授权正常提交，后者要用原业务操作号查状态。若无法判定，应提示正在核实，防止为补一条回执产生重复操作。</p></aside>
+</article>
 </section>
 <section data-topic="MCP 与 A2A" data-icon="plug">
-<article data-q="MCP 和 Function Calling 有什么关系？"><p><strong class="lead">回答</strong>Function Calling 描述模型如何提出调用请求。MCP 约定应用怎样发现和使用外部能力。应用可以把 MCP 工具转换成模型可选的函数定义。</p><p><strong class="lead">展开说</strong>同一个查库存函数既能在本地直接执行，也能由客户端经 MCP 调用远端服务。</p><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/docs/learn/architecture">MCP 架构 ↗</a></article>
-<article data-q="MCP 的 Host、Client、Server 分工是什么？"><p><strong class="lead">回答</strong>Host 是用户使用的应用，管理模型、授权和交互。Client 代表应用与某个 Server 通信。Server 暴露可用能力及数据。</p><p><strong class="lead">展开说</strong>一个编辑器可分别接文档服务和工单服务。应用决定当前任务允许向哪个服务发送哪些信息。</p><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/docs/learn/architecture">MCP 架构 ↗</a></article>
-<article data-q="Tools、Resources 和 Prompts 该怎么区分？"><p><strong class="lead">回答</strong>Tools 表示可执行动作，Resources 提供可读取的资料，Prompts 提供可复用的提示模板。三者解决的问题不同。</p><p><strong class="lead">展开说</strong>查看规范正文适合资源，创建工单适合工具，按团队格式整理复盘可提供为提示模板。</p><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/docs/learn/architecture">MCP 架构 ↗</a></article>
-<article data-q="MCP 工具从发现到调用怎么走？"><p><strong class="lead">回答</strong>以 2025-11-25 版规范为例，连接初始化后先确认工具能力，通过 tools/list 获取定义，选定并校验参数后发送 tools/call，最后处理结果。</p><p><strong class="lead">展开说</strong>工具列表可能分页。若服务声明支持列表变化通知，客户端可在收到通知后刷新本地目录。</p><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools">MCP 工具规范 ↗</a></article>
-<article data-q="本机 stdio 和远程 HTTP 接入怎么选？"><p><strong class="lead">回答</strong>stdio 适合同机启动子进程，通过标准输入输出传递协议消息。远端共享服务可以采用 Streamable HTTP，需要处理网络中断和身份管理。</p><p><strong class="lead">展开说</strong>本机服务要把调试日志与协议输出分开。远程服务要给请求设超时并限制可访问资源。</p><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/docs/learn/architecture">MCP 架构 ↗</a></article>
-<article data-q="MCP 的协议错误和工具执行错误怎么区分？"><p><strong class="lead">回答</strong>协议层错误表示请求本身无法按协议处理。工具已被调用但业务失败时，可在工具结果里标记 isError，并给出可修正的错误信息。</p><p><strong class="lead">展开说</strong>收到不支持的方法先检查客户端与服务兼容性。库存不足则把业务结果交给上层重新决策。</p><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools">MCP 工具规范 ↗</a></article>
-<article data-q="两个 MCP Server 都有同名工具怎么办？"><p><strong class="lead">回答</strong>在应用注册表中加入服务命名空间，暴露给模型的名称保持唯一。保存外部名称到服务实例和原工具名的映射。</p><p><strong class="lead">展开说</strong>把只读测试库和生产库的同名查询分开，检查权限后再构造本轮可见工具清单。</p><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools">MCP 工具规范 ↗</a></article>
-<article data-q="MCP 服务升级后怎样避免旧参数失效？"><p><strong class="lead">回答</strong>缓存工具定义时记录版本或摘要。执行前验证所选工具仍可用，若定义已变，重新加载并验证参数。副作用变更需要重新确认。</p><p><strong class="lead">展开说</strong>用契约测试覆盖新增必填字段、枚举收窄和返回结构变化。不要直接重放旧的写请求。</p><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools">MCP 工具规范 ↗</a></article>
-<article data-q="什么时候应该考虑 A2A？"><p><strong class="lead">回答</strong>当两个独立 Agent 需要跨服务委派任务、跟踪状态并交付产物时，可考虑 A2A。只需调用具体函数时，普通工具接口也能满足。</p><p><strong class="lead">展开说</strong>旅行助手委派另一个服务独立制定行程可以作为任务。读取某个航班的时刻表更接近工具调用。</p><a class="ref" rel="noopener" target="_blank" href="https://a2a-protocol.org/latest/topics/key-concepts/">A2A 概念 ↗</a></article>
-<article data-q="A2A 的 Agent Card、Task 和 Artifact 分别是什么？"><p><strong class="lead">回答</strong>Agent Card 描述服务能力和连接要求。Task 跟踪一次工作的进展，Artifact 表示交付结果。中途沟通与最终产物应分别管理。</p><p><strong class="lead">展开说</strong>文档分析任务可能先请求用户补传附件，再交付结构化摘要。收到一条进度消息不能判为完成。</p><a class="ref" rel="noopener" target="_blank" href="https://a2a-protocol.org/latest/topics/key-concepts/">A2A 概念 ↗</a></article>
+<article data-q="MCP 和 Function Calling 有什么关系？">
+<p class="short-answer">Function Calling 描述模型如何提出调用请求。MCP 约定应用怎样发现和使用外部能力。应用可以把 MCP 工具转换成模型可选的函数定义。</p>
+<p>可以沿着一次库存查询来讲。应用通过 MCP 发现库存工具和输入结构，将它转换成所用模型能识别的函数定义。模型选中函数后，应用再把参数映射回 MCP 请求，收到结果后关联到原来的模型调用。</p><p>同一个查库存函数既能在本地直接执行，也能由客户端经 MCP 调用远端服务。</p>
+<aside class="followup"><h3><span>面试追问</span>接了 MCP，能直接省掉模型适配层吗？</h3><p>一般仍要处理不同模型的工具声明格式、调用标识、流式事件和错误表达。MCP 让工具服务可以复用，模型侧的消息格式仍由应用适配。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/docs/learn/architecture">MCP 架构 ↗</a></footer>
+</article>
+<article data-q="MCP 的 Host、Client、Server 分工是什么？">
+<p class="short-answer">Host 是用户使用的应用，管理模型、授权和交互。Client 代表应用与某个 Server 通信。Server 暴露可用能力及数据。</p>
+<p>以文档助手为例，Host 管理聊天界面和模型上下文，分别为文档库、工单系统维护客户端连接。文档 Server 返回命中的段落，Host 只把相关部分交给模型。工单 Server 不需要接收整段文档历史。</p>
+<aside class="followup"><h3><span>面试追问</span>一个 Server 挂了会怎样？</h3><p>客户端记录该连接不可用，Host 暂时从可选工具中移除受影响能力。若其他只读来源仍能回答部分问题，就继续处理并标明缺失范围。恢复后重新同步能力。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/docs/learn/architecture">MCP 架构 ↗</a></footer>
+</article>
+<article data-q="Tools、Resources 和 Prompts 该怎么区分？">
+<p class="short-answer">Tools 表示可执行动作，Resources 提供可读取的资料，Prompts 提供可复用的提示模板。三者解决的问题不同。</p>
+<p>同一份部署规范可以有三种使用方式。通过 URI 读取正文对应 Resource，按模板生成值班检查清单对应 Prompt，查询某次部署的实时状态对应 Tool。设计接口时先判断调用者想取得已有资料、复用输入模板，还是执行一段逻辑。</p>
+<aside class="followup"><h3><span>面试追问</span>只读查询一定要做成 Resource 吗？</h3><p>不一定。若需要传入复杂筛选条件、分页或动态计算，查询工具更自然。若资料有稳定地址且需要反复引用，资源形式更便于定位。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/docs/learn/architecture">MCP 架构 ↗</a></footer>
+</article>
+<article data-q="MCP 工具从发现到调用怎么走？">
+<p class="short-answer">以 2025-11-25 版规范为例，连接初始化后先确认工具能力，通过 tools/list 获取定义，选定并校验参数后发送 tools/call，最后处理结果。</p>
+<p>客户端先发 initialize，双方确认协议版本和能力，完成初始化后再列举工具。应用缓存名称、说明和 inputSchema，并根据用户权限生成本轮候选。收到调用请求后校验参数，再把实际结果或可恢复错误传回模型。</p><p>工具列表可能分页。若服务声明支持列表变化通知，客户端可在收到通知后刷新本地目录。</p>
+<aside class="followup"><h3><span>面试追问</span>能不能把协议请求 ID 当成模型调用 ID？</h3><p>它们属于不同层，生命周期也可能不同。可以在应用里保存一次关联，包含模型调用标识、服务实例和协议请求标识，便于从聊天记录追到实际服务响应。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools">MCP 工具规范 ↗</a><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle">MCP 初始化与能力协商 ↗</a></footer>
+</article>
+<article data-q="本机 stdio 和远程 HTTP 接入怎么选？">
+<p class="short-answer">stdio 适合同机启动子进程，通过标准输入输出传递协议消息。远端共享服务可以采用 Streamable HTTP，需要处理网络中断和身份管理。</p>
+<p>用 stdio 时，客户端通常启动本地子进程，标准输入输出承载协议消息，诊断日志单独走标准错误。远程模式则由独立服务监听，多个客户端可以共享部署，代价是需要处理访问控制、网络超时和服务治理。</p>
+<aside class="followup"><h3><span>面试追问</span>为什么命令行直接运行正常，接到客户端却读不到结果？</h3><p>先核对工作目录、启动环境和输入输出约定。若程序把启动横幅写到标准输出，客户端可能把它当作协议消息解析。把普通日志移到独立通道，再检查握手。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/docs/learn/architecture">MCP 架构 ↗</a><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/specification/2025-11-25/basic/transports">MCP 传输规范 ↗</a></footer>
+</article>
+<article data-q="MCP 的协议错误和工具执行错误怎么区分？">
+<p class="short-answer">协议层错误表示请求本身无法按协议处理。工具已被调用但业务失败时，可在工具结果里标记 isError，并给出可修正的错误信息。</p>
+<p>同样是一次查库存失败，若请求的方法名不受支持，先检查协议方法和版本。若工具已识别出商品但该仓库不供货，可以把失败原因和可选仓库作为工具结果返回。两者需要不同的修复动作。</p>
+<aside class="followup"><h3><span>面试追问</span>收到 isError 就要重试吗？</h3><p>这个标志只说明工具执行失败。库存不足通常要改业务选项，参数缺失要补字段，服务暂时不可用才考虑退避。重试资格由错误类别和操作幂等性共同决定。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools">MCP 工具规范 ↗</a></footer>
+</article>
+<article data-q="两个 MCP Server 都有同名工具怎么办？">
+<p class="short-answer">在应用注册表中加入服务命名空间，暴露给模型的名称保持唯一。保存外部名称到服务实例和原工具名的映射。</p>
+<p>注册阶段可把两个 search 映射成 docs_search 和 tickets_search。执行时用内部注册表解析别名，取回对应客户端与原工具名。跨服务合并结果时保留来源信息，避免不同系统里相同编号被当成同一条记录。</p>
+<aside class="followup"><h3><span>面试追问</span>重连后别名指向变了怎么办？</h3><p>为本轮工具列表保留版本。执行前核验别名仍然指向同一服务和能力，变更后要求重新选择。这样旧请求不会在连接重建后意外落到另一个系统。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools">MCP 工具规范 ↗</a></footer>
+</article>
+<article data-q="MCP 服务升级后怎样避免旧参数失效？">
+<p class="short-answer">缓存工具定义时记录版本或摘要。执行前验证所选工具仍可用，若定义已变，重新加载并验证参数。副作用变更需要重新确认。</p>
+<p>例如查询范围从可选参数升级成必填参数。在测试环境用上一个版本录制的典型请求做兼容性检查，统计多少请求可由明确的上下文补齐。对含义改变的字段使用新版本接口，给旧客户端留迁移期。</p><p>用契约测试覆盖新增必填字段、枚举收窄和返回结构变化。不要直接重放旧的写请求。</p>
+<aside class="followup"><h3><span>面试追问</span>工具调用结果也要做兼容测试吗？</h3><p>要。即使参数未变，返回值从元改成分、列表改成分页对象，都可能让上层给出错误结论。对数值单位、空值语义和结束标志分别做断言。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools">MCP 工具规范 ↗</a></footer>
+</article>
+<article data-q="什么时候应该考虑 A2A？">
+<p class="short-answer">当两个独立 Agent 需要跨服务委派任务、跟踪状态并交付产物时，可考虑 A2A。只需调用具体函数时，普通工具接口也能满足。</p>
+<p>例如采购助手把“比较三家供应商并出具报价表”交给独立的报价服务。对方可以自行检索、等待补充规格、生成表格。调用方只跟踪任务状态和交付物，不需要知道对方用了哪套模型或内部工具。</p>
+<aside class="followup"><h3><span>面试追问</span>A2A 和 MCP 能一起出现吗？</h3><p>可以。采购助手通过 A2A 委派报价任务，报价服务内部再通过 MCP 调用库存和价格工具。前者关注两个独立代理怎样协作，后者关注应用怎样访问工具与数据。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://a2a-protocol.org/latest/topics/key-concepts/">A2A 概念 ↗</a></footer>
+</article>
+<article data-q="A2A 的 Agent Card、Task 和 Artifact 分别是什么？">
+<p class="short-answer">Agent Card 描述服务能力和连接要求。Task 跟踪一次工作的进展，Artifact 表示交付结果。中途沟通与最终产物应分别管理。</p>
+<p>例如先读取 Agent Card，确认对方支持合同审阅和所需输入格式。提交后得到任务标识，后续补交附件时关联原任务。对方完成后，客户端按产物标识读取审阅报告，项目里可以单独保存报告版本。</p>
+<aside class="followup"><h3><span>面试追问</span>任务结束就一定有可用产物吗？</h3><p>要区分成功、失败和取消等终态。即便执行成功，也应按业务契约检查报告是否存在、格式能否解析、是否包含约定字段。任务状态和交付质量分别验收。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://a2a-protocol.org/latest/topics/key-concepts/">A2A 概念 ↗</a></footer>
+</article>
 </section>
 <section data-topic="上下文与记忆" data-icon="cache">
-<article data-q="短期记忆和长期记忆分别存什么？"><p><strong class="lead">回答</strong>短期记忆围绕当前对话或任务，包括未解决问题和工具结果。长期记忆跨会话复用，应只保存有明确用途且允许保存的信息。</p><p><strong class="lead">展开说</strong>用户这次要查浙江的学校是临时目标。明确要求以后都用中文回答，才适合作为持久偏好候选。</p></article>
-<article data-q="上下文快满时，优先删什么？"><p><strong class="lead">回答</strong>先保留当前目标、用户硬约束、关键证据、未完成动作与必要的调用配对。压缩重复历史和长工具输出，原文保留可回查 ID。</p><p><strong class="lead">展开说</strong>压缩前后用同一组追问检查数字、否定条件和例外条款是否仍然能被正确引用。</p></article>
-<article data-q="Context Engineering 与 Prompt Engineering 有何区别？"><p><strong class="lead">回答</strong>提示词设计关注如何描述任务、约束和示例。上下文工程还决定每轮读取哪些记忆、工具、材料和状态，以及如何排序和压缩。</p><p><strong class="lead">展开说</strong>若答案使用了上一次查询的学校，先查过期状态为何进入本轮，再判断是否需要修改指令。</p></article>
-<article data-q="滑动窗口、摘要和检索式记忆如何组合？"><p><strong class="lead">回答</strong>近期对话保留原句，久远过程压成结构化摘要，低频细节通过检索取回。重要约束用独立字段保存，避免被摘要覆盖。</p><p><strong class="lead">展开说</strong>保留最近一次用户纠正的原话。命中旧记忆时按有效期和当前任务范围过滤。</p></article>
-<article data-q="长对话为什么会出现 Lost in the Middle？"><p><strong class="lead">回答</strong>模型对长输入不同位置的信息利用可能不均匀。中部证据容易被忽略的程度与模型、任务和干扰内容有关。</p><p><strong class="lead">展开说</strong>固定材料与问题，只改变证据在开头、中部和结尾的位置。比较命中情况再决定是否重排或缩短。</p><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/2307.03172">Lost in the Middle ↗</a></article>
-<article data-q="怎么防止错误记忆在多轮中不断被强化？"><p><strong class="lead">回答</strong>记录来源、写入时间、适用范围和确认状态。模型推测先作为候选，不直接写成用户事实。发生冲突时优先核实用户最新表述。</p><p><strong class="lead">展开说</strong>删除或更正后还要同步失效旧索引与缓存。测试新会话能否再次读到旧值。</p></article>
-<article data-q="向量库能替代任务状态数据库吗？"><p><strong class="lead">回答</strong>向量库适合按语义找相似记录，精确状态转移还需要按任务 ID、版本和事务约束读写。可将原始记录和检索索引分开。</p><p><strong class="lead">展开说</strong>是否已经付款要查权威交易记录。相似对话里出现“已付款”不能证明本单完成。</p></article>
-<article data-q="摘要反复压缩后信息漂移怎么办？"><p><strong class="lead">回答</strong>每次从结构化事实和新增对话更新，保留原始片段引用。定期用原文重建摘要，减少只依赖上一轮摘要造成的误差积累。</p><p><strong class="lead">展开说</strong>设计长程回归样本，让用户先给一个数字、中途纠正，几十轮后再问最终值和修改依据。</p></article>
-<article data-q="如何分配一轮模型请求的 token 预算？"><p><strong class="lead">回答</strong>从总窗口扣除预期输出、系统规则、工具定义和当前请求。剩余空间按相关性分给近期历史、必需证据及可选资料，预留安全余量。</p><p><strong class="lead">展开说</strong>真正发送前用对应分词器估算。超出时缩减重复证据，不能直接截掉最后一条用户指令。</p></article>
-<article data-q="两段同时进行的对话如何避免串记忆？"><p><strong class="lead">回答</strong>划分租户、用户、会话和任务的命名空间。服务端依据已验证身份确定读取范围，明确哪些长期偏好可以跨会话共享。</p><p><strong class="lead">展开说</strong>用内容相似但权限不同的两组记录测试检索、缓存和摘要三个入口，检查是否出现交叉引用。</p></article>
+<article data-q="短期记忆和长期记忆分别存什么？">
+<p class="short-answer">短期记忆围绕当前对话或任务，包括未解决问题和工具结果。长期记忆跨会话复用，应只保存有明确用途且允许保存的信息。</p>
+<p>例如用户说“这次帮我查杭州的岗位，以后都用表格展示”。系统可以把杭州写进当前任务的地区字段，把表格形式记成可编辑的偏好。下一次查深圳岗位时，只继承展示偏好，地区重新由当次请求决定。</p>
+<aside class="followup"><h3><span>面试追问</span>怎么判断一句话适不适合长期保存？</h3><p>看用户是否明确希望复用、信息是否稳定、未来是否有清楚用途。对偶然提到或可能很快变化的信息，优先留在当前会话，并允许用户查看和纠正记录。</p></aside>
+</article>
+<article data-q="上下文快满时，优先删什么？">
+<p class="short-answer">先保留当前目标、用户硬约束、关键证据、未完成动作与必要的调用配对。压缩重复历史和长工具输出，原文保留可回查 ID。</p>
+<p>假设剩余的证据预算只有三千 token，而搜索返回了八千。先按来源和段落去重，将旧轮工具输出替换成记录 ID 和关键字段。再给当前问题保留直接证据、相反证据和例外条款，最后检查调用与返回消息是否成对。</p><p>压缩前后用同一组追问检查数字、否定条件和例外条款是否仍然能被正确引用。</p>
+<aside class="followup"><h3><span>面试追问</span>压缩能省多少，怎么算？</h3><p>只比较实际送进模型的总输入量，并把摘要生成也算进费用。除了节省比例，再看关键事实保留率和最终任务通过率，避免把漏掉证据误认为优化。</p></aside>
+</article>
+<article data-q="Context Engineering 与 Prompt Engineering 有何区别？">
+<p class="short-answer">提示词设计关注如何描述任务、约束和示例。上下文工程还决定每轮读取哪些记忆、工具、材料和状态，以及如何排序和压缩。</p>
+<p>把一次请求拆成输入装配过程更直观。系统先读取当前任务状态和有效偏好，再按权限选择工具，检索候选证据，最后把这些内容按预算放进模型请求。提示模板只是其中一项，其他步骤也会改变模型能看到的事实。</p>
+<aside class="followup"><h3><span>面试追问</span>怎么排查到底是哪一部分出了问题？</h3><p>记录每块输入的来源、版本、顺序和长度。固定提示词替换证据，再固定证据替换提示词。若前者恢复效果，优先查检索和上下文选择。</p></aside>
+</article>
+<article data-q="滑动窗口、摘要和检索式记忆如何组合？">
+<p class="short-answer">近期对话保留原句，久远过程压成结构化摘要，低频细节通过检索取回。重要约束用独立字段保存，避免被摘要覆盖。</p>
+<p>假设用户前十轮讨论预算，第十一轮修改价格上限，第二十轮又回到选购问题。把最新价格存成独立约束，近期窗口保留当前商品对比，摘要记录排除过的型号，需要原始理由时再检索历史。</p><p>保留最近一次用户纠正的原话。命中旧记忆时按有效期和当前任务范围过滤。</p>
+<aside class="followup"><h3><span>面试追问</span>旧记忆语义上更相似，会覆盖新偏好吗？</h3><p>检索前先过滤失效版本，命中后再检查当前任务约束。相似度只代表内容接近，更新关系由明确的版本和有效范围决定。</p></aside>
+</article>
+<article data-q="长对话为什么会出现 Lost in the Middle？">
+<p class="short-answer">模型对长输入不同位置的信息利用可能不均匀。中部证据容易被忽略的程度与模型、任务和干扰内容有关。</p>
+<p>设计测试时把目标事实依次放在输入前部、中部和尾部，用长度相近的材料补齐其他位置。保持总长度、问题和正确答案不变，并对不同文档顺序重复测试。这样更容易把位置效应与材料本身的难度区分开。</p>
+<aside class="followup"><h3><span>面试追问</span>把关键词放在最后就能解决吗？</h3><p>对单点事实可能有帮助，但多个证据分散在长文时，模型还得建立它们之间的关系。可以先抽取相关片段再组织成小段证据，分别验证单点和跨段任务。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/2307.03172">Lost in the Middle ↗</a></footer>
+</article>
+<article data-q="怎么防止错误记忆在多轮中不断被强化？">
+<p class="short-answer">记录来源、写入时间、适用范围和确认状态。模型推测先作为候选，不直接写成用户事实。发生冲突时优先核实用户最新表述。</p>
+<p>把“用户明确说过”“系统从行为推断”“外部资料提到”分成不同来源。比如一次选择低价酒店只能作为当次决策，不能直接写成永久预算限制。后续摘要引用旧记忆时沿用最初来源，避免重复转述被误当作多次确认。</p>
+<aside class="followup"><h3><span>面试追问</span>用户说之前记错了，怎样修复？</h3><p>将错误值标成失效，写入带版本的新值，再更新相关摘要、检索索引与缓存。用原问题和同义改写分别查询，确认旧值不再参与新回答。</p></aside>
+</article>
+<article data-q="向量库能替代任务状态数据库吗？">
+<p class="short-answer">向量库适合按语义找相似记录，精确状态转移还需要按任务 ID、版本和事务约束读写。可将原始记录和检索索引分开。</p>
+<p>假设会话里有三张金额相同的发票。向量搜索适合找到用户提过发票的片段，真正报销时仍然要通过票号查原记录，检查是否已提交，并用条件写入完成状态转移。两个层次可以共用存储设施，但查询语义不同。</p><p>是否已经付款要查权威交易记录。相似对话里出现“已付款”不能证明本单完成。</p>
+<aside class="followup"><h3><span>面试追问</span>如果数据库已更新，向量索引还没更新呢？</h3><p>把检索命中当作候选，按主键回查当前版本。若候选已失效就丢弃。对刚写入且要求立即可见的记录，可以直接从主存储补读。</p></aside>
+</article>
+<article data-q="摘要反复压缩后信息漂移怎么办？">
+<p class="short-answer">每次从结构化事实和新增对话更新，保留原始片段引用。定期用原文重建摘要，减少只依赖上一轮摘要造成的误差积累。</p>
+<p>例如用户先说预算 8000 元，后来改成 6000 元，又补充“显示器另算”。只保留一个总价数字就会丢掉范围。摘要应分别保存当前金额、包含项、排除项和最近修订来源，并保留可直接回查的原句。</p>
+<aside class="followup"><h3><span>面试追问</span>怎么自动发现摘要的质量在下降？</h3><p>对每个更新点准备事实断言，比较原文、第一次摘要和多次更新后的摘要。分别统计遗漏、值错误、条件反转和过期事实残留，定位是哪一轮首次漂移。</p></aside>
+</article>
+<article data-q="如何分配一轮模型请求的 token 预算？">
+<p class="short-answer">从总窗口扣除预期输出、系统规则、工具定义和当前请求。剩余空间按相关性分给近期历史、必需证据及可选资料，预留安全余量。</p>
+<p>以窗口上限 32000 token 为例。若预留输出 4000、规则与工具 6000、当前请求 1000、安全余量 1000，则历史和证据还能用 20000。先分配给必要事实，剩余部分再给可选背景或更多候选。</p><p>真正发送前用对应分词器估算。超出时缩减重复证据，不能直接截掉最后一条用户指令。</p>
+<aside class="followup"><h3><span>面试追问</span>工具突然返回超长文本怎么办？</h3><p>执行层先把原始结果存到可回查位置，返回结构化摘要、长度和片段索引。模型请求具体片段时再读取，避免一份日志挤掉整个任务说明。</p></aside>
+</article>
+<article data-q="两段同时进行的对话如何避免串记忆？">
+<p class="short-answer">划分租户、用户、会话和任务的命名空间。服务端依据已验证身份确定读取范围，明确哪些长期偏好可以跨会话共享。</p>
+<p>读取某条记忆时，先从当前身份确定允许访问的用户范围，再用会话 ID 选择短期历史。跨会话偏好放在单独区域，只有明确允许复用的字段才进入。缓存键也要包含相同的范围信息。</p><p>用内容相似但权限不同的两组记录测试检索、缓存和摘要三个入口，检查是否出现交叉引用。</p>
+<aside class="followup"><h3><span>面试追问</span>同一个用户同时开两个窗口会怎样？</h3><p>如果两个窗口属于不同任务，各自写自己的任务状态。若确实编辑同一任务，提交时校验版本，提示或合并冲突，不让后到的旧页面覆盖最新选择。</p></aside>
+</article>
 </section>
 <section data-topic="RAG 检索增强" data-icon="find">
-<article data-q="一次完整的 RAG 问答有哪些步骤？"><p><strong class="lead">回答</strong>离线解析、切分、补元数据并建立索引。在线解析问题、检索、过滤和重排，把可引用的片段交给模型生成，再核对证据。</p><p><strong class="lead">展开说</strong>排查时保存每一步的候选 ID，可以发现正确片段究竟是没召回、被重排淘汰，还是被模型忽略。</p></article>
-<article data-q="BM25 和向量检索各擅长什么？"><p><strong class="lead">回答</strong>BM25 利用词项匹配、词频和文档长度，适合型号、专名等精确线索。向量检索按嵌入相似度找语义近邻，能覆盖部分同义表达。</p><p><strong class="lead">展开说</strong>“计科”和“计算机科学与技术”可结合别名字典与向量召回。专业代码仍应走精确匹配。</p></article>
-<article data-q="RRF 为什么适合融合稀疏和稠密检索？"><p><strong class="lead">回答</strong>不同召回器的分值尺度难直接比较。RRF 对每条命中按 1/(常数+名次) 计分，再按文档求和，通常从第 1 名开始。</p><p><strong class="lead">展开说</strong>常数取 60 时，两个列表都排第 2 的文档得 2/62，单路第 1 得 1/61。注意它舍弃了原始分差。</p><a class="ref" rel="noopener" target="_blank" href="https://www.elastic.co/guide/en/elasticsearch/reference/current/rrf.html">Elastic · RRF ↗</a></article>
-<article data-q="Embedding 召回和 Reranker 有什么分工？"><p><strong class="lead">回答</strong>双编码器可预先计算文档向量，高效取候选。交叉编码器联合读取问题和候选，能比较细粒度关系，但逐对计算成本高。</p><p><strong class="lead">展开说</strong>先测候选集是否覆盖正确答案。正确文档根本没入围时，单改重排模型无法找回它。</p></article>
-<article data-q="Chunk 大小和重叠比例怎么定？"><p><strong class="lead">回答</strong>优先按标题、段落和表格结构切分。小块便于定位，大块保留语境。重叠能减少边界断裂，也会增加索引与重复召回。</p><p><strong class="lead">展开说</strong>抽取跨段问题、单点事实和表格问题，联合比较答案覆盖率、重复率与上下文 token。</p></article>
-<article data-q="Recall@K、Hit@K、MRR 和 nDCG 怎么选？"><p><strong class="lead">回答</strong>Recall@K 看相关项找回的比例，Hit@K 看前 K 是否至少命中一项。MRR 关注首个正确结果的位置，nDCG 还考虑分级相关性和位置折扣。</p><p><strong class="lead">展开说</strong>一题有四条相关记录，前五只找到一条且排第二。该题 Hit@5 为 1，Recall@5 为 0.25，倒数排名为 0.5。</p></article>
-<article data-q="向量相似度用余弦还是内积？"><p><strong class="lead">回答</strong>按嵌入模型训练时的相似度定义选。双方都做单位长度归一化时，内积等于余弦。未归一化时，向量模长会影响内积排序。</p><p><strong class="lead">展开说</strong>换模型时一并核对分词、查询前缀、归一化和索引度量。用少量精确搜索作对照。</p></article>
-<article data-q="HNSW 检索速度和召回率怎么权衡？"><p><strong class="lead">回答</strong>通过分层邻接图近似搜索近邻。提高查询时的候选探索宽度通常能提升召回，也会增加延迟。建图连边数还会影响内存和构建成本。</p><p><strong class="lead">展开说</strong>固定向量，用暴力近邻作参照测近似召回，再测实际问答指标。最近邻更准确未必代表答案更好。</p></article>
-<article data-q="查询改写、拆分和 HyDE 怎么选？"><p><strong class="lead">回答</strong>口语或指代问题先补全改写，多条件比较可拆成子查询。HyDE 先生成假设性文档，再用它的表示检索真实资料。</p><p><strong class="lead">展开说</strong>假设文本可能含有错误实体。保留原查询一路召回，只允许真实来源进入证据集合。</p><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/1603.09320">HNSW 论文 ↗</a></article>
-<article data-q="知识库更新后还在引用旧文档怎么办？"><p><strong class="lead">回答</strong>给文档和片段加版本、有效期与来源。新索引校验完成后切换读取版本，清理旧片段与回答缓存，检查会话历史是否仍携带过期摘要。</p><p><strong class="lead">展开说</strong>把新旧版本互相矛盾的条款放进回归测试，既测当前问题，也测指定历史日期的问题。</p><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/2212.10496">HyDE 论文 ↗</a></article>
+<article data-q="一次完整的 RAG 问答有哪些步骤？">
+<p class="short-answer">离线解析、切分、补元数据并建立索引。在线解析问题、检索、过滤和重排，把可引用的片段交给模型生成，再核对证据。</p>
+<p>以查学校专业为例，离线先将表格中的年份、地区、学校和专业代码保留为元数据，政策文件按条款切分。在线先锁定时间和范围，检索专业别名，再查对应数据行。最后把数字与适用政策分别绑定到来源。</p><p>排查时保存每一步的候选 ID，可以发现正确片段究竟是没召回、被重排淘汰，还是被模型忽略。</p>
+<aside class="followup"><h3><span>面试追问</span>如果只能保存少量调试信息，优先留什么？</h3><p>留查询归一化结果、各阶段有序候选 ID、最终引用 ID 和索引版本。通过这些字段就能回溯大部分漏检和错引问题，不必把所有原文重复写进日志。</p></aside>
+</article>
+<article data-q="BM25 和向量检索各擅长什么？">
+<p class="short-answer">BM25 利用词项匹配、词频和文档长度，适合型号、专名等精确线索。向量检索按嵌入相似度找语义近邻，能覆盖部分同义表达。</p>
+<p>BM25 里，稀有词通常更能区分文档，同一词反复出现的收益会逐渐饱和，长度归一化能减轻长文档天然包含更多词的影响。向量检索把查询和文档映射到相近的语义空间，对词面差异更宽容。</p><p>“计科”和“计算机科学与技术”可结合别名字典与向量召回。专业代码仍应走精确匹配。</p>
+<aside class="followup"><h3><span>面试追问</span>为什么专业代码更适合单独处理？</h3><p>代码相差一位就可能代表完全不同的专业。向量相似度容易把近似字符串排在一起。识别出代码后先精确过滤，再用语义检索补齐描述和别名。</p></aside>
+</article>
+<article data-q="RRF 为什么适合融合稀疏和稠密检索？">
+<p class="short-answer">不同召回器的分值尺度难直接比较。RRF 对每条命中按 1/(常数+名次) 计分，再按文档求和，通常从第 1 名开始。</p>
+<p>常数取 60 时，两个列表都排第 2 的文档得 2/62，单路第 1 得 1/61。注意它舍弃了原始分差。</p><p>实现时先统一两路文档 ID，在每一路内去重，再把各自的排名贡献相加。未出现在某一路的文档在该路贡献为零。候选截断也会影响结果，例如只取每路前三名，就看不到两路都排第四的稳定候选。</p>
+<aside class="followup"><h3><span>面试追问</span>排序常数变大有什么影响？</h3><p>常数越大，第一名和后面名次的相对差距越小，多路共同出现会更占优势。调整时固定召回窗口，分别看精确代码、简称和长句查询，避免平均数掩盖局部下降。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.elastic.co/guide/en/elasticsearch/reference/current/rrf.html">Elastic · RRF ↗</a></footer>
+</article>
+<article data-q="Embedding 召回和 Reranker 有什么分工？">
+<p class="short-answer">双编码器可预先计算文档向量，高效取候选。交叉编码器联合读取问题和候选，能比较细粒度关系，但逐对计算成本高。</p>
+<p>例如先从十万条资料里召回五十个候选，再用重排模型精读这五十对问题与材料，选出五段交给生成器。前一步承担覆盖范围，后一步处理否定条件、实体关系和限定词等需要联合阅读的信息。</p>
+<aside class="followup"><h3><span>面试追问</span>重排后指标反而降低怎么办？</h3><p>检查正确候选是否因长度限制被截掉，再看输入拼接顺序、模型语言和领域是否合适。保存重排前后的名次变化，专门审查从前五掉出的正确记录。</p></aside>
+</article>
+<article data-q="Chunk 大小和重叠比例怎么定？">
+<p class="short-answer">优先按标题、段落和表格结构切分。小块便于定位，大块保留语境。重叠能减少边界断裂，也会增加索引与重复召回。</p>
+<p>政策文件里一句“以下情况除外”往往依赖前一条。按固定长度切开后，例外可能单独落在下一块。可先按条款分段，为每块附加章节路径，检索命中后按需补取相邻段落。表格则应给每个分块保留表头与单位。</p><p>抽取跨段问题、单点事实和表格问题，联合比较答案覆盖率、重复率与上下文 token。</p>
+<aside class="followup"><h3><span>面试追问</span>重叠越来越大有什么副作用？</h3><p>前几名可能都来自同一原文，挤掉其他必要证据。统计唯一来源数量和重复文本比例，并比较去重前后的答案覆盖，判断重叠是否值得。</p></aside>
+</article>
+<article data-q="Recall@K、Hit@K、MRR 和 nDCG 怎么选？">
+<p class="short-answer">Recall@K 看相关项找回的比例，Hit@K 看前 K 是否至少命中一项。MRR 关注首个正确结果的位置，nDCG 还考虑分级相关性和位置折扣。</p>
+<p>一题有四条相关记录，前五只找到一条且排第二。该题 Hit@5 为 1，Recall@5 为 0.25，倒数排名为 0.5。</p><p>若目标是给用户定位一份操作手册，第一条正确结果出现得越早越好，MRR 很直观。若生成答案要同时拿到政策正文和例外附件，就要关心相关资料覆盖率，甚至需要单独统计全部必要材料同时出现的比例。</p>
+<aside class="followup"><h3><span>面试追问</span>没有正确答案的问题怎么算？</h3><p>不要把空相关集合硬塞进召回率分母。把这些问题单独作为无答案组，检查系统能否识别缺证据、正确追问或拒绝生成，以及误给确定结论的比例。</p></aside>
+</article>
+<article data-q="向量相似度用余弦还是内积？">
+<p class="short-answer">按嵌入模型训练时的相似度定义选。双方都做单位长度归一化时，内积等于余弦。未归一化时，向量模长会影响内积排序。</p>
+<p>举个二维例子。查询向量是 (1, 0)，候选 A 为 (2, 2)，B 为 (1, 0)。按内积 A 得 2、B 得 1，A 在前。按余弦 A 约为 0.707、B 为 1，B 在前。两种度量对长度的处理会直接改变顺序。</p><p>换模型时一并核对分词、查询前缀、归一化和索引度量。用少量精确搜索作对照。</p>
+<aside class="followup"><h3><span>面试追问</span>单位向量用欧氏距离也可以吗？</h3><p>若查询和候选都归一化，平方欧氏距离等于 2 减去两倍内积。因此最小距离与最大内积的排序一致。遇到零向量要单独检查，不能直接做单位化。</p></aside>
+</article>
+<article data-q="HNSW 检索速度和召回率怎么权衡？">
+<p class="short-answer">通过分层邻接图近似搜索近邻。提高查询时的候选探索宽度通常能提升召回，也会增加延迟。建图连边数还会影响内存和构建成本。</p>
+<p>查询时先在较稀疏的上层找到靠近目标的区域，再下降到更密的层扩大局部搜索。可以把 M 理解为影响连边规模的参数，efConstruction 影响构建时的搜索范围，efSearch 影响查询时探索的候选范围。</p>
+<aside class="followup"><h3><span>面试追问</span>调参先动哪一个？</h3><p>固定索引先扫查询阶段的探索宽度，记录不同并发下的 P95 延迟和相对精确近邻的召回率。若扩大探索仍达不到目标，再评估重建更高质量索引的收益和内存成本。</p></aside>
+</article>
+<article data-q="查询改写、拆分和 HyDE 怎么选？">
+<p class="short-answer">口语或指代问题先补全改写，多条件比较可拆成子查询。HyDE 先生成假设性文档，再用它的表示检索真实资料。</p>
+<p>例如“那第二所呢”需要先从历史恢复学校名。“比较两所学校的分数和学费”适合按学校与指标拆分。若用户只描述想解决的问题、没有使用文档中的技术术语，可以尝试生成一段假设答案来改善语义匹配。</p><p>假设文本可能含有错误实体。保留原查询一路召回，只允许真实来源进入证据集合。</p>
+<aside class="followup"><h3><span>面试追问</span>改写后把原问题的否定条件丢了怎么办？</h3><p>把年份、地区、排除条件等先抽成独立约束，在每条查询执行前检查。保留原句作为对照，对比改写带来的新增正确候选和错误扩展。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/1603.09320">HNSW 论文 ↗</a></footer>
+</article>
+<article data-q="知识库更新后还在引用旧文档怎么办？">
+<p class="short-answer">给文档和片段加版本、有效期与来源。新索引校验完成后切换读取版本，清理旧片段与回答缓存，检查会话历史是否仍携带过期摘要。</p>
+<p>假设政策 V2 已发布，搜索却还命中 V1。先沿着引用 ID 检查源文件版本、切分结果、索引中的有效期、检索缓存和最后一次提示输入。若前几层均为 V2，问题可能来自历史摘要或答案缓存。</p><p>把新旧版本互相矛盾的条款放进回归测试，既测当前问题，也测指定历史日期的问题。</p>
+<aside class="followup"><h3><span>面试追问</span>历史问题还能访问 V1 吗？</h3><p>应区分发布时间、实际生效时间和用户指定的查询日期。历史版本保留在可追溯存储中，默认查询只读当前有效条款，明确询问旧日期时再按有效区间取对应版本。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://arxiv.org/abs/2212.10496">HyDE 论文 ↗</a></footer>
+</article>
 </section>
 <section data-topic="多智能体协作" data-icon="team">
-<article data-q="什么时候单 Agent 就够了？"><p><strong class="lead">回答</strong>目标单一、工具很少、步骤强依赖时，一个 Agent 配合确定性工具通常更容易调试。任务可独立并行、权限隔离或需要独立复核时再考虑拆分。</p><p><strong class="lead">展开说</strong>把单 Agent 作为基线，在相同预算下比较完成率和延迟。多个角色的名字无法证明拆分有价值。</p><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></article>
-<article data-q="Supervisor 和 Handoff 有什么区别？"><p><strong class="lead">回答</strong>Supervisor 保留控制权，把子任务委派给 Worker 后收回结果。Handoff 将当前交互的控制权移交给另一个角色，由它继续处理。</p><p><strong class="lead">展开说</strong>研究报告适合统一汇总。客服从通用咨询转到售后专席，可能更适合交接。</p><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></article>
-<article data-q="子 Agent 能看到主 Agent 的全部历史吗？"><p><strong class="lead">回答</strong>取决于上下文传递方式。优先下发目标、约束、输入引用和期望输出，子任务只读取必要资料。主任务保留完整决策记录。</p><p><strong class="lead">展开说</strong>让价格查询分支只看型号、地区和日期，避免无关聊天历史影响它选择商品。</p></article>
-<article data-q="多个 Worker 如何避免重复劳动？"><p><strong class="lead">回答</strong>调度器维护任务范围、领取状态和已访问资源集合。相同查询可以共享进行中的请求，结果按来源、版本和片段去重。</p><p><strong class="lead">展开说</strong>不同角色独立核验同一结论可能有价值。先区分有意的交叉验证和无意的重复开销。</p></article>
-<article data-q="并行分支都在写共享状态，怎么解决冲突？"><p><strong class="lead">回答</strong>各分支按独立 ID 提交增量，由汇总层统一合并。集合可以按键去重，互斥字段需要显式优先规则或冲突状态。</p><p><strong class="lead">展开说</strong>用不同完成顺序反复回放，检查结果是否一致。最后返回的分支未必包含最新事实。</p></article>
-<article data-q="多个 Agent 给出矛盾结论时听谁的？"><p><strong class="lead">回答</strong>先对齐实体、时间、地域和指标口径，再比较原始出处和版本。冲突仍不能解决时并列说明证据，指出需要补查的内容。</p><p><strong class="lead">展开说</strong>三个 Agent 引用同一篇转载仍然只有一个独立来源。简单投票会放大共同错误。</p></article>
-<article data-q="并行、串行和流水线分别适合什么任务？"><p><strong class="lead">回答</strong>独立检索适合并行。后一步依赖前一步完整输出时串行。若上游能分批交付，下游可以边收边处理，形成流水线。</p><p><strong class="lead">展开说</strong>抓取多个页面后逐页摘要可以流水化。最终跨文档比较要等关键证据齐备。</p></article>
-<article data-q="多 Agent 死锁或互相转交怎么处理？"><p><strong class="lead">回答</strong>记录等待依赖和交接历史，给任务设置唯一负责人、最大交接次数和截止时间。发现相同目标反复回到原角色时交由协调器裁决。</p><p><strong class="lead">展开说</strong>每次移交需携带尚未解决的问题。没有新增信息时转为追问或终止，避免继续空转。</p></article>
-<article data-q="如何证明 Reviewer 提供了独立价值？"><p><strong class="lead">回答</strong>固定初稿，分别进行直接提交、自检和独立评审，比较找出的真实错误、误报、新增错误和总成本。为评审提供原始证据。</p><p><strong class="lead">展开说</strong>让评审先独立核对数值，再展示作者结论，减少直接附和初稿的倾向。</p></article>
-<article data-q="怎样量化并行协作到底快了多少？"><p><strong class="lead">回答</strong>在相同请求、模型和限流条件下，用串行耗时除以并行耗时计算加速比。同时报告尾延迟、调用量和成功率。</p><p><strong class="lead">展开说</strong>三个各两秒的任务并行后仍有一秒汇总，理想端到端耗时从七秒到三秒，达不到三倍。</p></article>
+<article data-q="什么时候单 Agent 就够了？">
+<p class="short-answer">目标单一、工具很少、步骤强依赖时，一个 Agent 配合确定性工具通常更容易调试。任务可独立并行、权限隔离或需要独立复核时再考虑拆分。</p>
+<p>例如整理单篇文章时，阅读、提炼和改写高度依赖同一上下文，拆成三个角色反而要反复传递原文。若要比较五家公司的年报，每家可以独立取证，最后对齐口径，拆分就有了明确的并行收益。</p><p>把单 Agent 作为基线，在相同预算下比较完成率和延迟。多个角色的名字无法证明拆分有价值。</p>
+<aside class="followup"><h3><span>面试追问</span>一个 Agent 并行调五个工具也能做，为什么还要拆？</h3><p>如果五次调用的参数已经确定，直接并行就够了。只有每个分支还要根据自己的结果连续补查、维护独立上下文，或拥有不同权限时，独立 Worker 才更有价值。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></footer>
+</article>
+<article data-q="Supervisor 和 Handoff 有什么区别？">
+<p class="short-answer">Supervisor 保留控制权，把子任务委派给 Worker 后收回结果。Handoff 将当前交互的控制权移交给另一个角色，由它继续处理。</p>
+<p>在报告任务中，主管把“核实销售额”和“核实员工数”交给两个研究员，自己仍负责判断证据是否够用、组织最终答复。客服场景则可把会话直接交给售后角色，由它继续询问订单和退货原因。</p>
+<aside class="followup"><h3><span>面试追问</span>交接时最少带哪些信息？</h3><p>传当前目标、已确认事实、待处理问题、必要的证据引用以及明确的接管范围。保留交接原因与返回条件，防止下一个角色从头提问或立即转回。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/building-effective-agents">Anthropic · Agent 与工作流 ↗</a></footer>
+</article>
+<article data-q="子 Agent 能看到主 Agent 的全部历史吗？">
+<p class="short-answer">取决于上下文传递方式。优先下发目标、约束、输入引用和期望输出，子任务只读取必要资料。主任务保留完整决策记录。</p>
+<p>一个实用的子任务输入可以包含任务编号、研究问题、时间范围、已知证据、禁止重复的动作、可用预算和输出格式。子 Agent 完成后只交回结论、引用和不确定点，原始长日志仍可通过编号查询。</p>
+<aside class="followup"><h3><span>面试追问</span>信息给少了，子任务理解偏了怎么办？</h3><p>允许它请求补充具体字段。例如“收入”到底用合并报表还是母公司报表。记录补充请求，若同一字段反复缺失，就把它纳入固定的任务描述。</p></aside>
+</article>
+<article data-q="多个 Worker 如何避免重复劳动？">
+<p class="short-answer">调度器维护任务范围、领取状态和已访问资源集合。相同查询可以共享进行中的请求，结果按来源、版本和片段去重。</p>
+<p>例如两个研究员都想读取同一个页面，可以共享页面下载结果，但保留各自的提取任务。一个找时间线，另一个找统计口径。同一份原文只取一次，不同问题仍可以分别分析。</p><p>不同角色独立核验同一结论可能有价值。先区分有意的交叉验证和无意的重复开销。</p>
+<aside class="followup"><h3><span>面试追问</span>怎样判断两次请求真的等价？</h3><p>比较资源版本、访问范围和输出要求。原文下载可以按资源共享，带任务目标的摘要还要比较提取条件。只按网址合并摘要可能把另一个分支需要的细节丢掉。</p></aside>
+</article>
+<article data-q="并行分支都在写共享状态，怎么解决冲突？">
+<p class="short-answer">各分支按独立 ID 提交增量，由汇总层统一合并。集合可以按键去重，互斥字段需要显式优先规则或冲突状态。</p>
+<p>假设 A 在证据表中写入编号 E1，B 写入 E2。如果两个分支都提交整张旧表加自己的新增记录，后一次写入会覆盖前一次。让它们分别提交新增项，再由合并函数按证据 ID 汇总，可以保留两份结果。</p><p>用不同完成顺序反复回放，检查结果是否一致。最后返回的分支未必包含最新事实。</p>
+<aside class="followup"><h3><span>面试追问</span>同一个证据 ID 返回了不同内容怎么办？</h3><p>先看是否属于不同版本或不同访问范围。若来源和版本完全相同却内容不同，就保留冲突记录并触发复核，避免依赖完成顺序做选择。</p></aside>
+</article>
+<article data-q="多个 Agent 给出矛盾结论时听谁的？">
+<p class="short-answer">先对齐实体、时间、地域和指标口径，再比较原始出处和版本。冲突仍不能解决时并列说明证据，指出需要补查的内容。</p>
+<p>例如一个分支给出“员工 500 人”，另一个给出“员工 620 人”。先查两边是否分别引用了上年度、集团合并口径或只计正式员工。若定义不同，可以带着限定条件分别报告，不必强行选出唯一数字。</p><p>三个 Agent 引用同一篇转载仍然只有一个独立来源。简单投票会放大共同错误。</p>
+<aside class="followup"><h3><span>面试追问</span>若来源同样权威，口径也相同呢？</h3><p>优先核查是否有更新或勘误。仍然冲突时写清两个数值和来源，并说明暂时无法确认的原因。评测时允许“正确识别冲突”成为合格输出。</p></aside>
+</article>
+<article data-q="并行、串行和流水线分别适合什么任务？">
+<p class="short-answer">独立检索适合并行。后一步依赖前一步完整输出时串行。若上游能分批交付，下游可以边收边处理，形成流水线。</p>
+<p>设抓取一页需要两秒，摘要一页需要一秒，各阶段只有一个执行槽。处理三页时，先全部抓完再摘要约九秒。第一份抓完立刻摘要，同时开始第二次抓取，理想情况下约七秒完成。</p>
+<aside class="followup"><h3><span>面试追问</span>下游处理跟不上怎么办？</h3><p>在抓取和摘要之间放有界队列。队列达到上限时让上游等待或降低并发，让压力可以向前传递。否则即使上游很快，积压的原文也会不断占用内存。</p></aside>
+</article>
+<article data-q="多 Agent 死锁或互相转交怎么处理？">
+<p class="short-answer">记录等待依赖和交接历史，给任务设置唯一负责人、最大交接次数和截止时间。发现相同目标反复回到原角色时交由协调器裁决。</p>
+<p>把“谁在等谁”记录成依赖边。例如研究员等审核员批准才能继续，而审核员又等研究员提交完整材料，两个节点都无法前进。检测到等待环后，由调度器指定先交付已有材料，或请求用户补充缺口。</p>
+<aside class="followup"><h3><span>面试追问</span>怎样区分死锁和正常的反复讨论？</h3><p>观察每轮是否新增证据、解决分歧或改变了可执行条件。正常讨论有具体进展。等待环缺少可运行节点，来回交接则可能一直在执行却没有新产出。</p></aside>
+</article>
+<article data-q="如何证明 Reviewer 提供了独立价值？">
+<p class="short-answer">固定初稿，分别进行直接提交、自检和独立评审，比较找出的真实错误、误报、新增错误和总成本。为评审提供原始证据。</p>
+<p>例如先冻结 100 份初稿，记录其中真实的错误。评审修复了 15 处，却把原本正确的 4 处改错，另有 8 条建议经复核没有依据。分别报告修复、破坏和误报，才能解释为什么整体质量发生变化。</p><p>让评审先独立核对数值，再展示作者结论，减少直接附和初稿的倾向。</p>
+<aside class="followup"><h3><span>面试追问</span>Reviewer 更强，但价格也更高，怎么用？</h3><p>把它放在规则检查发现矛盾、来源不足或影响较大的样本上。单独统计被送审比例、漏掉的问题和每修复一处错误的成本，再与全面送审对照。</p></aside>
+</article>
+<article data-q="怎样量化并行协作到底快了多少？">
+<p class="short-answer">在相同请求、模型和限流条件下，用串行耗时除以并行耗时计算加速比。同时报告尾延迟、调用量和成功率。</p>
+<p>三个各两秒的任务并行后仍有一秒汇总，理想端到端耗时从七秒到三秒，达不到三倍。</p><p>如果从七秒降到三秒，加速比约为 2.33，耗时减少约 57%。两种说法分母不同。还应检查多分支是否引入更长的上下文、额外模型调用和更高的服务排队成本。</p>
+<aside class="followup"><h3><span>面试追问</span>为什么并发数再加一倍，速度几乎不变？</h3><p>有些步骤必须串行，且汇总要等最慢的必要分支。先画关键路径，再看模型服务是否限流、连接池是否耗尽，或多个任务是否在争抢同一把锁。</p></aside>
+</article>
 </section>
 <section data-topic="框架与状态机" data-icon="branch">
-<article data-q="LangGraph 的 State、Node、Edge 分别是什么？"><p><strong class="lead">回答</strong>State 保存图中流转的数据，Node 读取状态并产生更新，Edge 指定后续执行路径。条件边可根据状态选择下一个节点。</p><p><strong class="lead">展开说</strong>把检索结果数量写入状态。路由函数读取数量和剩余预算，决定补查、生成还是结束。</p><a class="ref" rel="noopener" target="_blank" href="https://docs.langchain.com/oss/python/langgraph/graph-api">LangGraph · 图与状态 ↗</a></article>
-<article data-q="LangGraph 的 reducer 为什么重要？"><p><strong class="lead">回答</strong>它定义一个状态字段收到更新时如何合并。普通字段可以覆盖，消息列表或并行结果需要明确追加、去重或按键合并的策略。</p><p><strong class="lead">展开说</strong>两个分支同时提交证据时，使用稳定 ID 合并。只做列表相加可能导致重放后重复。</p><a class="ref" rel="noopener" target="_blank" href="https://docs.langchain.com/oss/python/langgraph/graph-api">LangGraph · 图与状态 ↗</a></article>
-<article data-q="Checkpoint、thread_id 和长期 Store 怎么区分？"><p><strong class="lead">回答</strong>Checkpoint 记录执行过程中的状态快照。thread_id 用来定位一条执行历史。Store 可按业务命名空间保存供不同线程复用的数据。</p><p><strong class="lead">展开说</strong>恢复一次审批要找到原线程。跨会话读取用户偏好应另外做身份和范围检查。</p><a class="ref" rel="noopener" target="_blank" href="https://docs.langchain.com/oss/python/langgraph/persistence">LangGraph · 持久化 ↗</a></article>
-<article data-q="LangGraph 的 interrupt 恢复时从哪儿继续？"><p><strong class="lead">回答</strong>恢复时包含 interrupt 的节点会从开头重新运行，之前的语句可能再次执行。把不可重复的操作移到确认后的独立节点，或实现幂等。</p><p><strong class="lead">展开说</strong>将发邮件放在暂停前会有重复发送风险。测试时模拟暂停、恢复、再次恢复，核对发送记录。</p><a class="ref" rel="noopener" target="_blank" href="https://docs.langchain.com/oss/python/langgraph/interrupts">LangGraph · 中断恢复 ↗</a></article>
-<article data-q="AgentScope 在应用中解决哪些问题？"><p><strong class="lead">回答</strong>它提供构建 Agent、组织消息、接入模型和工具以及编排交互的组件。具体任务状态、分支权限与完成条件仍由应用设计。</p><p><strong class="lead">展开说</strong>面试时画出模型调用、工具执行和调度器三个边界，指出哪些由框架提供，哪些是自己的业务逻辑。</p><a class="ref" rel="noopener" target="_blank" href="https://doc.agentscope.io/tutorial/task_pipeline.html">AgentScope · MsgHub ↗</a></article>
-<article data-q="AgentScope 的 MsgHub 什么时候适用？"><p><strong class="lead">回答</strong>MsgHub 可以在参与者之间广播消息，适合需要共享讨论内容的角色。独立子任务如果只需要返回结果，显式传参和汇总更直接。</p><p><strong class="lead">展开说</strong>查实现时看是否创建消息中心、注册参与者、发送或观察消息。仅有多个 Agent 实例无法证明使用了广播。</p><a class="ref" rel="noopener" target="_blank" href="https://doc.agentscope.io/tutorial/task_pipeline.html">AgentScope · MsgHub ↗</a></article>
-<article data-q="LangGraph、AgentScope 和手写循环怎么选？"><p><strong class="lead">回答</strong>优先用真实难点衡量。要显式分支、暂停恢复可验证图编排，重视角色消息交互可验证 AgentScope，少量稳定动作可直接写循环。</p><p><strong class="lead">展开说</strong>做一个含工具失败、审批和重启恢复的小样例，比较可追踪性、测试复杂度及团队维护成本。</p></article>
-<article data-q="怎么设计一套能持久化的任务状态机？"><p><strong class="lead">回答</strong>定义待执行、执行中、等待输入、成功、失败和取消等状态。每次转移验证前置状态和版本，同时保存事件、结果引用和原因。</p><p><strong class="lead">展开说</strong>超时任务后来返回时，要检查任务版本和终态，防止它把已取消的任务误改成成功。</p><a class="ref" rel="noopener" target="_blank" href="https://opentelemetry.io/docs/concepts/signals/traces/">OpenTelemetry · 链路追踪 ↗</a></article>
-<article data-q="为什么要区分 run_id、task_id 和 tool_call_id？"><p><strong class="lead">回答</strong>一次运行可能拆为多个任务，每个任务又有多次工具交互。分层标识可以关联日志、定位重试并把结果送回正确的调用。</p><p><strong class="lead">展开说</strong>重试可沿用业务任务 ID，另加 attempt 编号。只按工具名配对，两个并发搜索会混在一起。</p></article>
-<article data-q="怎么给一个有随机性的 Agent 写单元测试？"><p><strong class="lead">回答</strong>把模型和工具接口作为依赖传入，替换为预设的动作序列与观察。对状态转换、调用次数和终止原因做确定性断言。</p><p><strong class="lead">展开说</strong>模型能力用另一组真实调用评测。离线用例全部通过，只能说明覆盖到的控制逻辑符合预期。</p></article>
+<article data-q="LangGraph 的 State、Node、Edge 分别是什么？">
+<p class="short-answer">State 保存图中流转的数据，Node 读取状态并产生更新，Edge 指定后续执行路径。条件边可根据状态选择下一个节点。</p>
+<p>例如状态里有 question、evidence、attempts 三个字段。检索节点返回新证据和尝试次数，路由读取更新后的状态。证据足够就生成，未达上限就换查法，次数耗尽则输出尚未核实的部分。</p>
+<aside class="followup"><h3><span>面试追问</span>节点要返回全部状态吗？</h3><p>通常返回需要更新的字段即可，图按字段合并。这样节点的读写范围更明确，也能减少把其他节点刚更新的字段覆盖掉的机会。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://docs.langchain.com/oss/python/langgraph/graph-api">LangGraph · 图与状态 ↗</a></footer>
+</article>
+<article data-q="LangGraph 的 reducer 为什么重要？">
+<p class="short-answer">它定义一个状态字段收到更新时如何合并。普通字段可以覆盖，消息列表或并行结果需要明确追加、去重或按键合并的策略。</p>
+<p>假设两个并行节点对同一个 evidence 字段分别返回列表 A 和 B。若字段不支持同一步多次更新，图可能报告并发更新错误。定义合适的 reducer 后，框架才知道如何把同一步的多份更新整理成下一步状态。</p>
+<aside class="followup"><h3><span>面试追问</span>用列表相加就足够吗？</h3><p>只在允许重复、且不依赖到达顺序时适用。需要稳定输出时可先按证据 ID 合并，再按分数和 ID 排序。多次应用同一更新时也要检查是否产生重复项。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://docs.langchain.com/oss/python/langgraph/graph-api">LangGraph · 图与状态 ↗</a></footer>
+</article>
+<article data-q="Checkpoint、thread_id 和长期 Store 怎么区分？">
+<p class="short-answer">Checkpoint 记录执行过程中的状态快照。thread_id 用来定位一条执行历史。Store 可按业务命名空间保存供不同线程复用的数据。</p>
+<p>设同一个用户先开线程 T1 申请审批，后开线程 T2 查询进度。T1 的检查点保存暂停时的图状态。T2 若要读取同一用户的长期偏好，可以访问授权范围内的 Store。要恢复原审批，仍应定位 T1 对应的记录。</p>
+<aside class="followup"><h3><span>面试追问</span>有 thread_id 就能保证服务重启后恢复吗？</h3><p>还要看检查点存在哪里。进程内存随服务退出而消失，生产环境需要持久化后端，并确保新代码能读懂旧状态以及未完成的节点。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://docs.langchain.com/oss/python/langgraph/persistence">LangGraph · 持久化 ↗</a></footer>
+</article>
+<article data-q="LangGraph 的 interrupt 恢复时从哪儿继续？">
+<p class="short-answer">恢复时包含 interrupt 的节点会从开头重新运行，之前的语句可能再次执行。把不可重复的操作移到确认后的独立节点，或实现幂等。</p>
+<p>建议把“准备草稿”“等待确认”“执行发送”分开。等待确认的节点中断时，把草稿内容和版本展示给用户。恢复后读取批准结果，校验当前草稿版本，再进入发送节点。这样暂停前的操作重复运行也不会发送两次。</p><p>将发邮件放在暂停前会有重复发送风险。测试时模拟暂停、恢复、再次恢复，核对发送记录。</p>
+<aside class="followup"><h3><span>面试追问</span>审批期间草稿内容变了呢？</h3><p>把批准范围绑定到当时展示的版本。发现版本不一致就重新展示差异并请求确认。只有展示、批准和执行使用同一份关键参数，才能说明这次操作获得了授权。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://docs.langchain.com/oss/python/langgraph/interrupts">LangGraph · 中断恢复 ↗</a></footer>
+</article>
+<article data-q="AgentScope 在应用中解决哪些问题？">
+<p class="short-answer">它提供构建 Agent、组织消息、接入模型和工具以及编排交互的组件。具体任务状态、分支权限与完成条件仍由应用设计。</p>
+<p>用研究助手解释时，可以把单个研究角色的模型适配、工具注册和消息表示交给框架。应用另外负责把大问题拆成子任务，给各分支传递输入，限制搜索次数，并将证据合成报告。排查时沿这条调用链逐层定位。</p><p>面试时画出模型调用、工具执行和调度器三个边界，指出哪些由框架提供，哪些是自己的业务逻辑。</p>
+<aside class="followup"><h3><span>面试追问</span>如果把 AgentScope 换掉，哪些代码应该保留？</h3><p>任务数据结构、停止条件、证据校验和业务验收可以继续复用。与具体消息类、模型响应和工具注册方式相关的代码集中在适配层，替换范围就更清楚。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://doc.agentscope.io/tutorial/task_pipeline.html">AgentScope · MsgHub ↗</a></footer>
+</article>
+<article data-q="AgentScope 的 MsgHub 什么时候适用？">
+<p class="short-answer">MsgHub 可以在参与者之间广播消息，适合需要共享讨论内容的角色。独立子任务如果只需要返回结果，显式传参和汇总更直接。</p>
+<p>例如多个角色共同讨论同一份提案，成员需要看见其他人的发言，适合把它们放在同一个消息范围里。若每个研究分支只查询自己的主题，广播其他人的搜索过程会带来重复上下文，还可能影响独立判断。</p><p>查实现时看是否创建消息中心、注册参与者、发送或观察消息。仅有多个 Agent 实例无法证明使用了广播。</p>
+<aside class="followup"><h3><span>面试追问</span>收到消息就意味着会立即发言吗？</h3><p>接收上下文和决定谁执行是两件事。调度逻辑仍要决定发言顺序、何时调用角色以及讨论何时结束。看代码时分别找消息传播路径和角色调用入口。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://doc.agentscope.io/tutorial/task_pipeline.html">AgentScope · MsgHub ↗</a></footer>
+</article>
+<article data-q="LangGraph、AgentScope 和手写循环怎么选？">
+<p class="short-answer">优先用真实难点衡量。要显式分支、暂停恢复可验证图编排，重视角色消息交互可验证 AgentScope，少量稳定动作可直接写循环。</p>
+<p>比较框架时，可以让同一条任务依次经历检索、工具故障、人工批准和重启恢复。记录每个框架中状态由谁持有、失败如何传递、恢复时重复运行哪些代码，以及现有业务测试能否在不调用真实模型的情况下执行。</p>
+<aside class="followup"><h3><span>面试追问</span>两套框架能同时用吗？</h3><p>可以，但要划清职责。例如外层图负责全局状态，节点内部使用已有角色组件。重试、预算和终止条件各自要有明确的负责层，防止内外两层重复重试。</p></aside>
+</article>
+<article data-q="怎么设计一套能持久化的任务状态机？">
+<p class="short-answer">定义待执行、执行中、等待输入、成功、失败和取消等状态。每次转移验证前置状态和版本，同时保存事件、结果引用和原因。</p>
+<p>例如两个调度器同时读到任务处于 pending、版本为 7。领取时只允许状态仍为 pending 且版本仍为 7 的记录更新到 running，并递增版本。检查受影响行数，只有真正更新成功的一方才能派发任务。</p><p>超时任务后来返回时，要检查任务版本和终态，防止它把已取消的任务误改成成功。</p>
+<aside class="followup"><h3><span>面试追问</span>执行器领取任务后就宕机了怎么办？</h3><p>给执行权设置租约，正常运行时续约。租约到期后检查任务的外部副作用，再分配新的执行版本。旧执行器晚到的结果必须通过版本校验才能写入。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://opentelemetry.io/docs/concepts/signals/traces/">OpenTelemetry · 链路追踪 ↗</a></footer>
+</article>
+<article data-q="为什么要区分 run_id、task_id 和 tool_call_id？">
+<p class="short-answer">一次运行可能拆为多个任务，每个任务又有多次工具交互。分层标识可以关联日志、定位重试并把结果送回正确的调用。</p>
+<p>例如一次报告生成用 R1 表示，分为调研任务 T1、T2。两个任务同时调用 search，分别记录 C1 和 C2。若 T2 失败重试，仍沿用 T2 来聚合统计，新请求使用新的调用标识并记录尝试编号。</p>
+<aside class="followup"><h3><span>面试追问</span>重试后如何避免把成功率算错？</h3><p>任务成功率按唯一任务和最终状态计算，调用成功率按每次真实调用计算。一个任务第一次失败、第二次成功，对应一个成功任务和两次调用中的一次成功。</p></aside>
+</article>
+<article data-q="怎么给一个有随机性的 Agent 写单元测试？">
+<p class="short-answer">把模型和工具接口作为依赖传入，替换为预设的动作序列与观察。对状态转换、调用次数和终止原因做确定性断言。</p>
+<p>准备一个可控模型，依次返回搜索、补查和结束。工具第一次返回空集合，第二次返回一条证据。测试既断言最终答案引用它，也检查查询条件发生变化、预算扣了两次、结束后没有第三次调用。</p><p>模型能力用另一组真实调用评测。离线用例全部通过，只能说明覆盖到的控制逻辑符合预期。</p>
+<aside class="followup"><h3><span>面试追问</span>这样的测试会不会把正确路径写死？</h3><p>状态机单元测试可以固定动作来检验明确的分支。端到端评测则允许多种合法轨迹，只检查关键前置条件、最终结果和不可违反的限制。</p></aside>
+</article>
 </section>
 <section data-topic="并发与容错" data-icon="bug">
-<article data-q="async 和并行计算是一回事吗？"><p><strong class="lead">回答</strong>协程在等待 I/O 时可以让出执行权，适合并发网络请求。同步阻塞或大量 CPU 计算仍可能卡住事件循环。</p><p><strong class="lead">展开说</strong>用异步客户端处理网络请求。阻塞 I/O 可以放到线程，重 CPU 工作考虑进程或独立计算服务。</p><a class="ref" rel="noopener" target="_blank" href="https://docs.python.org/3/library/asyncio-task.html">Python · 协程与任务 ↗</a></article>
-<article data-q="asyncio.gather 和 TaskGroup 的失败行为有何不同？"><p><strong class="lead">回答</strong>默认 gather 会把首个异常交给等待方，其他任务可能继续执行。TaskGroup 内某个任务出现普通未处理异常时，会取消其余任务并等待清理。</p><p><strong class="lead">展开说</strong>需要保留部分结果时，可在分支内把可预期故障转换为明确结果。取消信号仍应向上传递。</p><a class="ref" rel="noopener" target="_blank" href="https://docs.python.org/3/library/asyncio-task.html">Python · 协程与任务 ↗</a></article>
-<article data-q="Semaphore 能解决接口每分钟限流吗？"><p><strong class="lead">回答</strong>信号量限制同时在执行的数量，每分钟限额还需要按时间控制请求速率。模型接口可能另有 token 配额，两者分开管理。</p><p><strong class="lead">展开说</strong>每次请求若只耗时几十毫秒，即使并发只有两个，一分钟仍能发出很多请求。</p><a class="ref" rel="noopener" target="_blank" href="https://docs.python.org/3/library/asyncio-sync.html">Python · 同步原语 ↗</a></article>
-<article data-q="指数退避为什么还要加随机抖动？"><p><strong class="lead">回答</strong>同时失败的客户端若按相同间隔重试，会形成新的流量峰值。把等待时间随机分散，限制上限和重试次数，并遵守服务端的重试指示。</p><p><strong class="lead">展开说</strong>参数错误不靠等待解决。临时限流适合延迟重试，剩余总时间不足时应尽早结束。</p></article>
-<article data-q="怎么同时设置单次超时和端到端超时？"><p><strong class="lead">回答</strong>请求进入时记录统一截止时间。每次执行前取单步上限和剩余时间中的较小值，再为必要的汇总与清理留余量。</p><p><strong class="lead">展开说</strong>三次重试各有五秒超时，不能保证十秒内完成。等待队列和退避时间也要计入。</p><a class="ref" rel="noopener" target="_blank" href="https://docs.python.org/3/library/asyncio-task.html">Python · 协程与任务 ↗</a></article>
-<article data-q="SSE 流式输出断线后怎么恢复？"><p><strong class="lead">回答</strong>给事件安排单调递增的序号，持久化关键结果。客户端重连时带上已接收的位置，服务端在可回放范围内补发，客户端按 ID 去重。</p><p><strong class="lead">展开说</strong>超过保留窗口就返回状态快照。重连只恢复数据传输，避免重新启动整次模型任务。</p></article>
-<article data-q="队列中的任务重复投递怎么办？"><p><strong class="lead">回答</strong>用业务任务 ID 做原子领取和去重，成功落库后再确认消息。外部操作也要有幂等保护，避免写入成功但进程在确认前退出。</p><p><strong class="lead">展开说</strong>在测试中故意模拟完成后、确认前的中断，再投递同一任务，检查是否重复写入。</p></article>
-<article data-q="用户点停止后，后台为什么还在花钱？"><p><strong class="lead">回答</strong>关闭前端流只代表停止接收。取消需要传到任务调度器、子协程和支持取消的外部服务，阻止后续新调用并释放资源。</p><p><strong class="lead">展开说</strong>对已被远端接收且不能取消的请求记录实际消耗。单独统计取消后仍产生的调用量。</p></article>
-<article data-q="服务重启后如何继续一个执行了一半的任务？"><p><strong class="lead">回答</strong>保存最近的稳定检查点、计划版本、已完成产物和待核实的外部操作。恢复时先对账，再从缺失节点继续。</p><p><strong class="lead">展开说</strong>如果记录停在“提交中”，先查外部系统。直接从头重放可能多发通知或重复创建任务。</p></article>
-<article data-q="怎么判断应该重试、熔断还是降级？"><p><strong class="lead">回答</strong>短暂且可恢复的错误适合少量重试。持续高失败率时暂停新请求，探测恢复情况。存在可信备用路径时返回降级结果。</p><p><strong class="lead">展开说</strong>实时查询不可用时，如果只剩历史缓存，就明确标注数据时间。对强时效要求的问题应承认无法确认。</p></article>
+<article data-q="async 和并行计算是一回事吗？">
+<p class="short-answer">协程在等待 I/O 时可以让出执行权，适合并发网络请求。同步阻塞或大量 CPU 计算仍可能卡住事件循环。</p>
+<p>在异步接口中同时请求三个各需一秒的外部服务，如果等待期间都能让出事件循环，理想耗时接近一秒。若其中一个协程直接执行两秒的同步解析，其他请求即使已经返回，也可能迟迟无法被处理。</p><p>用异步客户端处理网络请求。阻塞 I/O 可以放到线程，重 CPU 工作考虑进程或独立计算服务。</p>
+<aside class="followup"><h3><span>面试追问</span>怎样辨别是外部服务慢，还是事件循环被阻塞？</h3><p>分别看下游服务耗时和本地事件循环调度延迟。若多个互不相关的接口都在同一时刻变慢，而下游耗时稳定，就检查同步网络调用、序列化或耗时计算。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://docs.python.org/3/library/asyncio-task.html">Python · 协程与任务 ↗</a></footer>
+</article>
+<article data-q="asyncio.gather 和 TaskGroup 的失败行为有何不同？">
+<p class="short-answer">默认 gather 会把首个异常交给等待方，其他任务可能继续执行。TaskGroup 内某个任务出现普通未处理异常时，会取消其余任务并等待清理。</p>
+<p>假设 A 需要两秒，B 在一百毫秒后失败。默认 gather 的等待方可能很早就收到异常，A 本身仍有机会继续。若外层随后退出并关闭事件循环，A 也可能被取消。判断时要区分组合函数的行为与外层生命周期。</p>
+<aside class="followup"><h3><span>面试追问</span>什么时候用 return_exceptions=True？</h3><p>各任务彼此独立，且调用方愿意等全部结束再逐项检查时可以用。返回列表中可能混有异常对象，必须显式处理。需要一处失败就停止整组时，TaskGroup 更便于表达。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://docs.python.org/3/library/asyncio-task.html">Python · 协程与任务 ↗</a></footer>
+</article>
+<article data-q="Semaphore 能解决接口每分钟限流吗？">
+<p class="short-answer">信号量限制同时在执行的数量，每分钟限额还需要按时间控制请求速率。模型接口可能另有 token 配额，两者分开管理。</p>
+<p>例如并发上限为 5，每次请求平均耗时 0.1 秒，持续满负载时理论上每秒可发约 50 次，仍远超每分钟 60 次的配额。可在提交前用令牌桶控制发送速率，再用信号量限制在途请求。</p>
+<aside class="followup"><h3><span>面试追问</span>部署了四个进程，为什么限流又失效了？</h3><p>如果每个进程都按全局额度独立计算，总流量可能放大四倍。可通过共享配额服务统一计数，或给各进程分配额度，并明确允许的瞬时突发量。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://docs.python.org/3/library/asyncio-sync.html">Python · 同步原语 ↗</a></footer>
+</article>
+<article data-q="指数退避为什么还要加随机抖动？">
+<p class="short-answer">同时失败的客户端若按相同间隔重试，会形成新的流量峰值。把等待时间随机分散，限制上限和重试次数，并遵守服务端的重试指示。</p>
+<p>例如三轮重试的等待上限分别为 0.5 秒、1 秒和 2 秒。在每轮上限内随机取值，可让一批同时被限流的请求陆续恢复。若服务明确返回最早可重试时间，应先满足服务的等待要求。</p><p>参数错误不靠等待解决。临时限流适合延迟重试，剩余总时间不足时应尽早结束。</p>
+<aside class="followup"><h3><span>面试追问</span>多层服务都有重试会发生什么？</h3><p>若网关、应用和客户端各最多尝试三次，一次用户请求最坏可能触发 27 次底层调用。把重试集中在了解操作语义的一层，其他层共享统一截止时间。</p></aside>
+</article>
+<article data-q="怎么同时设置单次超时和端到端超时？">
+<p class="short-answer">请求进入时记录统一截止时间。每次执行前取单步上限和剩余时间中的较小值，再为必要的汇总与清理留余量。</p>
+<p>假设总时限十秒，排队已用两秒，计划生成又用三秒，最后总结预留一秒，剩给工具的实际预算就只有四秒。即便工具默认超时为八秒，本次调用也要按剩余时间收紧。</p>
+<aside class="followup"><h3><span>面试追问</span>超时后为什么请求仍可能晚一点才返回？</h3><p>某些异步等待会在发出取消信号后等任务清理，远端也可能继续处理。记录超时触发时间、清理完成时间和远端结果，区分客户端停止等待与服务端真正停止。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://docs.python.org/3/library/asyncio-task.html">Python · 协程与任务 ↗</a></footer>
+</article>
+<article data-q="SSE 流式输出断线后怎么恢复？">
+<p class="short-answer">给事件安排单调递增的序号，持久化关键结果。客户端重连时带上已接收的位置，服务端在可回放范围内补发，客户端按 ID 去重。</p>
+<p>例如浏览器已经处理到事件 41，连接在事件 42 发送后中断。若服务保存了事件序列，客户端重连时可带上最后已知的事件 ID，服务从之后的位置继续。若 42 再次出现，界面按相同任务和事件号去重。</p><p>超过保留窗口就返回状态快照。重连只恢复数据传输，避免重新启动整次模型任务。</p>
+<aside class="followup"><h3><span>面试追问</span>只保存最后拼好的文本够吗？</h3><p>展示完整答案也许够，但无法恢复工具开始、审批等待和失败事件。可以定期保存状态快照及对应序号，再回放快照之后的增量，减少重新加载的工作量。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://html.spec.whatwg.org/multipage/server-sent-events.html">WHATWG · SSE 事件与重连 ↗</a></footer>
+</article>
+<article data-q="队列中的任务重复投递怎么办？">
+<p class="short-answer">用业务任务 ID 做原子领取和去重，成功落库后再确认消息。外部操作也要有幂等保护，避免写入成功但进程在确认前退出。</p>
+<p>用“报告已生成，但消费者在确认消息前退出”来分析。队列重新投递后，新消费者先按任务 ID 查询产物。如果完成状态和产物引用都已写入，就直接确认并复用结果。若只看到执行中，还需检查领取租约。</p><p>在测试中故意模拟完成后、确认前的中断，再投递同一任务，检查是否重复写入。</p>
+<aside class="followup"><h3><span>面试追问</span>业务写库和发通知如何保持一致？</h3><p>可把待通知事件和业务记录放进同一数据库事务，提交后由独立发送器投递。发送器仍可能重发，因此接收端或发送服务要按事件 ID 去重。</p></aside>
+</article>
+<article data-q="用户点停止后，后台为什么还在花钱？">
+<p class="short-answer">关闭前端流只代表停止接收。取消需要传到任务调度器、子协程和支持取消的外部服务，阻止后续新调用并释放资源。</p>
+<p>例如前端关闭了 SSE 连接，后台任务仍由独立队列消费。应区分“暂时断线”和“明确点击停止”。前者保留任务供重连，后者提交取消请求，由调度器阻止新分支启动，并把取消传给在途工作。</p><p>对已被远端接收且不能取消的请求记录实际消耗。单独统计取消后仍产生的调用量。</p>
+<aside class="followup"><h3><span>面试追问</span>取消与任务完成同时发生时显示什么？</h3><p>以持久化状态和实际副作用为准。若写操作已经提交，展示已完成部分与停止后的剩余部分。状态机只允许一次有效终态转移，避免前端先看到取消又突然变成成功。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://docs.python.org/3/library/asyncio-task.html">Python · 任务与取消 ↗</a></footer>
+</article>
+<article data-q="服务重启后如何继续一个执行了一半的任务？">
+<p class="short-answer">保存最近的稳定检查点、计划版本、已完成产物和待核实的外部操作。恢复时先对账，再从缺失节点继续。</p>
+<p>假设服务在生成报告的第四步退出，前三步已把证据表保存到对象存储。恢复时核对产物是否存在、版本是否对应当前计划、来源是否仍在有效期内。如果只有一条证据失效，只重跑该分支及其下游汇总。</p><p>如果记录停在“提交中”，先查外部系统。直接从头重放可能多发通知或重复创建任务。</p>
+<aside class="followup"><h3><span>面试追问</span>代码升级后旧检查点读不出来怎么办？</h3><p>给状态结构和执行计划分别记录版本。能迁移的字段先用历史快照测试迁移，语义已改变的节点回退到最近兼容的稳定阶段，保留原始快照以便复查。</p></aside>
+</article>
+<article data-q="怎么判断应该重试、熔断还是降级？">
+<p class="short-answer">短暂且可恢复的错误适合少量重试。持续高失败率时暂停新请求，探测恢复情况。存在可信备用路径时返回降级结果。</p>
+<p>例如搜索服务短时故障，先在预算内做有限重试。若一段时间内滚动失败率持续过高并达到最小样本量，暂时阻断新请求。冷却后只放少量探测请求，成功再逐步恢复，其余请求走可用的数据源。</p><p>实时查询不可用时，如果只剩历史缓存，就明确标注数据时间。对强时效要求的问题应承认无法确认。</p>
+<aside class="followup"><h3><span>面试追问</span>降级后怎么统计成功率？</h3><p>分别报告原路径成功、降级后仍满足需求、降级但只完成部分目标和完全失败。若用户要求实时信息，返回旧缓存就不应算完全成功。</p></aside>
+</article>
 </section>
 <section data-topic="性能与成本" data-icon="speed">
-<article data-q="Agent 端到端延迟应该怎么拆？"><p><strong class="lead">回答</strong>按运行轨迹记录排队、模型首字、生成、检索、重排、外部工具与合并耗时。并行步骤看关键路径，串行步骤看累计时间。</p><p><strong class="lead">展开说</strong>如果首个模型请求一秒完成，随后三个工具依次等两秒，优先检查工具依赖关系。</p></article>
-<article data-q="为什么平均延迟降了，用户还觉得慢？"><p><strong class="lead">回答</strong>平均值可能掩盖长尾。按任务类型、冷启动和工具服务拆分 P50、P95、P99，同时看超时和失败样本有没有被排除。</p><p><strong class="lead">展开说</strong>若复杂请求占比小而重试次数多，简单请求的提速几乎不能改善最慢的一批体验。</p></article>
-<article data-q="怎样计算每个成功任务的成本？"><p><strong class="lead">回答</strong>把观察周期内所有尝试的模型输入输出、检索、外部服务和重试费用加总，除以验收通过的任务数。零成功时单独报告。</p><p><strong class="lead">展开说</strong>一百次请求花费二十元，八十次成功，每次成功成本为 0.25 元。只除以请求数会得到 0.20 元。</p></article>
-<article data-q="前缀缓存、结果缓存和语义缓存有何区别？"><p><strong class="lead">回答</strong>前缀缓存复用相同前缀的计算。结果缓存复用相同业务输入的返回。语义缓存让相近问题共享结果，误命中风险更高。</p><p><strong class="lead">展开说</strong>年份、省份、权限和版本不一致时禁止直接复用录取数据，即使问题向量非常相似。</p></article>
-<article data-q="如何解决同一资源的并发缓存击穿？"><p><strong class="lead">回答</strong>给同一个缓存键共享一个进行中的请求，后续调用等待同一结果。只在登记和移除时短暂加锁，远程请求放在锁外。</p><p><strong class="lead">展开说</strong>异常时唤醒所有等待方并清理登记。测试同键只发一次、不同键能并发、失败后可重新请求。</p></article>
-<article data-q="大模型和小模型怎么做路由？"><p><strong class="lead">回答</strong>按意图、约束复杂度和历史误差分配模型。让小模型处理可验证的简单任务，校验失败或风险较高时升级，并限制重复尝试。</p><p><strong class="lead">展开说</strong>比较大小模型组合与全量大模型的准确率、升级率、尾延迟和每次成功成本。</p></article>
-<article data-q="流式输出能降低总耗时吗？"><p><strong class="lead">回答</strong>它让用户更早看到内容，改善感知等待。若模型仍生成同样多的 token，完整任务耗时未必降低。</p><p><strong class="lead">展开说</strong>同时测首个有用结果的时间与最终完成时间。只有加载提示更早出现，不能算模型推理提速。</p></article>
-<article data-q="缓存命中率很高，为什么费用没明显下降？"><p><strong class="lead">回答</strong>检查命中的是否都是低成本请求，昂贵调用是否仍重复执行。按节约的 token、工具费用和实际命中路径加权统计。</p><p><strong class="lead">展开说</strong>大量短问题命中可能掩盖少量长报告占据绝大多数费用。按成本最高的任务分组定位。</p></article>
-<article data-q="如何控制多轮 Agent 的输入 token 增长？"><p><strong class="lead">回答</strong>如果每轮都重发不断增长的历史，总输入可能近似随轮数平方增长。把历史工具输出改为摘要和引用，按需取原文。</p><p><strong class="lead">展开说</strong>比较每一轮的输入长度和新增有效证据。若 token 持续增长而证据没有增加，应检查重复调用。</p></article>
-<article data-q="高峰期如何让系统扛住突发流量？"><p><strong class="lead">回答</strong>按用户和租户限流，设置有界队列，控制并发和 token 预算。队列等待超过任务期限时尽早拒绝或改为异步处理。</p><p><strong class="lead">展开说</strong>压测时逐步增加到达率，看积压是否持续增长。只观察处理成功的请求会忽略大量排队用户。</p></article>
+<article data-q="Agent 端到端延迟应该怎么拆？">
+<p class="short-answer">按运行轨迹记录排队、模型首字、生成、检索、重排、外部工具与合并耗时。并行步骤看关键路径，串行步骤看累计时间。</p>
+<p>假设规划用一秒，两个并行工具分别用两秒和五秒，最终生成用三秒。忽略额外开销，用户等待约九秒。把较快的工具优化到一秒，总耗时仍接近九秒，因为合并节点仍在等较慢的那条分支。</p>
+<aside class="followup"><h3><span>面试追问</span>优化工作该从哪里开始？</h3><p>从多条慢请求里找反复出现在关键路径上的节点，按可节省的时间和影响请求的比例排序。对偶发慢工具，可以测试超时或允许部分结果的策略。</p></aside>
+</article>
+<article data-q="为什么平均延迟降了，用户还觉得慢？">
+<p class="short-answer">平均值可能掩盖长尾。按任务类型、冷启动和工具服务拆分 P50、P95、P99，同时看超时和失败样本有没有被排除。</p>
+<p>比如一百个请求中，九十个只要一秒，十个需要二十秒。即便把前九十个都优化到半秒，最慢的十个仍要等二十秒。平均值已经改善，按最近排名法算出的 P95 却没有改变。</p>
+<aside class="followup"><h3><span>面试追问</span>可以直接平均各实例的 P95 吗？</h3><p>通常不行。百分位数取决于合并后的分布。应先合并原始耗时样本或兼容的直方图，再计算整体分位数。同时报告各类任务样本量，避免低流量分组被误读。</p></aside>
+</article>
+<article data-q="怎样计算每个成功任务的成本？">
+<p class="short-answer">把观察周期内所有尝试的模型输入输出、检索、外部服务和重试费用加总，除以验收通过的任务数。零成功时单独报告。</p>
+<p>一百次请求花费二十元，八十次成功，每次成功成本为 0.25 元。只除以请求数会得到 0.20 元。</p><p>假设另一方案同样处理一百次请求，只花十六元，但最终只有五十次成功。它的单请求成本降到了 0.16 元，每次成功却需要 0.32 元，反而高于原方案。失败重试和无效搜索都已经消耗真实资源。</p>
+<aside class="followup"><h3><span>面试追问</span>不同业务任务的成本差异很大怎么办？</h3><p>先按难度和类型分别统计，再用固定的业务流量占比比较不同版本。若新版本恰好只收到更多简单任务，直接比较整体均值就会高估节省效果。</p></aside>
+</article>
+<article data-q="前缀缓存、结果缓存和语义缓存有何区别？">
+<p class="short-answer">前缀缓存复用相同前缀的计算。结果缓存复用相同业务输入的返回。语义缓存让相近问题共享结果，误命中风险更高。</p>
+<p>一段公共规则可以复用前缀计算，但用户输入不同仍会独立生成。若两个请求查询同一份已发布年报，可以直接复用解析结果。若两个用户只是问法相似，想复用最后生成的答案，还要检查事实条件是否完全兼容。</p><p>年份、省份、权限和版本不一致时禁止直接复用录取数据，即使问题向量非常相似。</p>
+<aside class="followup"><h3><span>面试追问</span>数据更新后应该清哪一层缓存？</h3><p>根据依赖关系处理。资料变化会影响检索结果与最终答案，未改变的公共提示前缀仍可复用。把来源版本写进业务缓存键，便于精确失效。</p></aside>
+</article>
+<article data-q="如何解决同一资源的并发缓存击穿？">
+<p class="short-answer">给同一个缓存键共享一个进行中的请求，后续调用等待同一结果。只在登记和移除时短暂加锁，远程请求放在锁外。</p>
+<p>用一张进行中任务表记录 key 到 Future 的映射。首个请求在短锁内登记 Future，释放锁后执行远程调用。后来的同键请求取得同一个 Future 等待结果。完成时先安全发布结果，再清理这次登记。</p><p>异常时唤醒所有等待方并清理登记。测试同键只发一次、不同键能并发、失败后可重新请求。</p>
+<aside class="followup"><h3><span>面试追问</span>其中一个等待方取消了，会把其他请求一起取消吗？</h3><p>要区分共享任务和单个调用者的生命周期。单个等待方退出时避免把取消传播到仍被其他人依赖的工作。必要时统计等待者数量，最后一个退出再决定是否停止。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://docs.python.org/3/library/asyncio-task.html">Python · 任务与取消 ↗</a></footer>
+</article>
+<article data-q="大模型和小模型怎么做路由？">
+<p class="short-answer">按意图、约束复杂度和历史误差分配模型。让小模型处理可验证的简单任务，校验失败或风险较高时升级，并限制重复尝试。</p>
+<p>例如小模型一次费用为 1 个单位，大模型为 5 个单位。所有请求先跑小模型，其中四分之一需要再调用大模型，则平均模型费用为 1 加 0.25 乘 5，得到 2.25 个单位。还要考虑校验和二次请求的时间。</p><p>比较大小模型组合与全量大模型的准确率、升级率、尾延迟和每次成功成本。</p>
+<aside class="followup"><h3><span>面试追问</span>怎样发现本该升级却被小模型放行的问题？</h3><p>从未升级的样本中随机抽取一部分做独立复核，按任务类型统计漏判。只检查主动升级的样本，看不到小模型自信却答错的部分。</p></aside>
+</article>
+<article data-q="流式输出能降低总耗时吗？">
+<p class="short-answer">它让用户更早看到内容，改善感知等待。若模型仍生成同样多的 token，完整任务耗时未必降低。</p>
+<p>比如第一秒出现“正在查询”，第六秒拿到第一条可靠证据，第十秒完整回答。三个时间分别反映交互响应、有效信息到达和任务完成。优化时应先明确用户到底需要尽早看到进度，还是需要尽快拿到能用的答案。</p>
+<aside class="followup"><h3><span>面试追问</span>为什么有时服务端在流式输出，浏览器却一次性显示？</h3><p>逐层记录模型首个事件、应用写出、代理转发和浏览器收到事件的时间。代理缓冲、批量刷新和前端渲染节奏都可能掩盖真实的流式效果。</p></aside>
+</article>
+<article data-q="缓存命中率很高，为什么费用没明显下降？">
+<p class="short-answer">检查命中的是否都是低成本请求，昂贵调用是否仍重复执行。按节约的 token、工具费用和实际命中路径加权统计。</p>
+<p>设 100 次请求里，90 次短问答各花 1 个单位，10 次长报告各花 100 个单位。若缓存命中了全部短问答，命中率是 90%，理想节约却只有 90/1090，约 8.3%，还没扣除缓存服务自身费用。</p>
+<aside class="followup"><h3><span>面试追问</span>怎样选择下一批值得缓存的对象？</h3><p>按相同结果的重复次数乘以每次可避免的实际成本排序，再扣除写入、检索和失效开销。高价但每次内容都不同的请求，适合缓存可复用的中间步骤。</p></aside>
+</article>
+<article data-q="如何控制多轮 Agent 的输入 token 增长？">
+<p class="short-answer">如果每轮都重发不断增长的历史，总输入可能近似随轮数平方增长。把历史工具输出改为摘要和引用，按需取原文。</p>
+<p>假设每轮新增一千 token，前十轮输入依次是一千、两千，一直到一万。累计输入为五万五千 token，而最后一轮窗口里只有一万。看最后一轮长度就会明显低估整次任务的处理量。</p><p>比较每一轮的输入长度和新增有效证据。若 token 持续增长而证据没有增加，应检查重复调用。</p>
+<aside class="followup"><h3><span>面试追问</span>有前缀缓存还要压缩吗？</h3><p>要看实际缓存命中和计费。前缀命中能减少部分重复计算，但窗口占用、生成时对历史内容的读取以及无关信息造成的干扰仍然存在。压缩后要复测事实保留率。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="#/question/69">上下文预算分配 ↗</a></footer>
+</article>
+<article data-q="高峰期如何让系统扛住突发流量？">
+<p class="short-answer">按用户和租户限流，设置有界队列，控制并发和 token 预算。队列等待超过任务期限时尽早拒绝或改为异步处理。</p>
+<p>假设系统每秒稳定完成二十个任务，连续一分钟每秒到达三十个，若不限制入口就会积压约六百个任务。即使流量随后降到每秒十五个，按当前处理速度仍要约两分钟清空积压。</p><p>压测时逐步增加到达率，看积压是否持续增长。只观察处理成功的请求会忽略大量排队用户。</p>
+<aside class="followup"><h3><span>面试追问</span>怎样防止长任务拖慢短问答？</h3><p>按预计资源消耗拆分队列，为低延迟任务保留一定执行槽，同时给长任务最低服务份额。记录各队列的等待时间、拒绝率和完成率，防止简单请求永远抢占资源。</p></aside>
+</article>
 </section>
 <section data-topic="评测与观测" data-icon="test">
-<article data-q="Agent 端到端成功率怎么定义？"><p><strong class="lead">回答</strong>先写清单个任务必须满足的验收条件。分母包括测试集内所有有效任务，超时和异常也要计入。结果按完整成功、部分成功、失败和待澄清分别统计。</p><p><strong class="lead">展开说</strong>如果用户要求改期，需要检查日历实际状态和通知对象。只看模型回答“已改好”会高估效果。</p><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></article>
-<article data-q="最终答案正确，为什么还需要看轨迹？"><p><strong class="lead">回答</strong>答案可能靠猜测得到，也可能用了不必要的高成本步骤。轨迹能检查工具是否越权、证据是否取到、重试是否合理。</p><p><strong class="lead">展开说</strong>允许多条正确路线。优先校验关键前置条件和禁止动作，避免逐字匹配唯一参考序列。</p><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></article>
-<article data-q="pass@k 和 pass^k 有什么区别？"><p><strong class="lead">回答</strong>前者看同一任务尝试 k 次至少一次成功的概率，后者要求每一次都成功。前者偏向探索能力，后者更关注稳定性。</p><p><strong class="lead">展开说</strong>假设独立且单次成功率为 0.8，三次至少成功一次为 0.992，三次全成功为 0.512。真实任务要实测重复运行。</p><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></article>
-<article data-q="LLM-as-a-Judge 怎么减少偏差？"><p><strong class="lead">回答</strong>先为每一维定义可观察的标准和锚点样例，隐藏模型身份，交换候选顺序，抽取一部分由人工独立复核。硬约束优先用程序判断。</p><p><strong class="lead">展开说</strong>重点查看评审与人工意见不一致的样本。若偏爱长回答，应补充简短但正确的正例。</p><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></article>
-<article data-q="如何构建 Agent 的离线评测集？"><p><strong class="lead">回答</strong>从真实任务和已知失败中分层采样，补充工具超时、证据冲突、信息缺失与禁止操作。每个样本保存初始状态、验收规则和环境版本。</p><p><strong class="lead">展开说</strong>按问题模板或实体分组划分开发集与测试集，避免同一问题只换措辞就进入测试集。</p><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></article>
-<article data-q="引用覆盖率高能证明回答真实吗？"><p><strong class="lead">回答</strong>覆盖率只检查需要引用的论断是否带有出处。还要确认链接可解析、来源可信、原文支持具体论断，以及是否遗漏关键事实。</p><p><strong class="lead">展开说</strong>同一条院校链接可以被重复贴在十个数字后面。逐个核验年份和专业才知道引用是否有效。</p></article>
-<article data-q="如何定位 RAG 到底错在哪一层？"><p><strong class="lead">回答</strong>检查标注证据是否进了初始候选、是否进了最终上下文、答案是否正确使用证据。再直接给标准证据做一次对照生成。</p><p><strong class="lead">展开说</strong>若换成标准证据后仍答错，优先查提示、数据口径和生成。若明显恢复，回溯检索与重排。</p></article>
-<article data-q="指标从 80% 到 84%，怎么判断是不是有效提升？"><p><strong class="lead">回答</strong>确认使用同一批任务，报告样本量和配对结果。可按任务做配对自助抽样估计差值区间，二元结果也可用 McNemar 检验。</p><p><strong class="lead">展开说</strong>这是提高 4 个百分点。重复运行同一道题不能简单当作相互独立的新题，分组时保留任务关联。</p></article>
-<article data-q="线上链路追踪至少记录哪些字段？"><p><strong class="lead">回答</strong>记录请求、任务、父子调用标识、模型与提示版本、工具名称、状态、时长、token、错误类别及证据 ID。对敏感内容做脱敏或只留引用。</p><p><strong class="lead">展开说</strong>从一次用户反馈定位到首个异常节点，再回放相同工具响应，能区分外部数据变化和控制逻辑退化。</p><a class="ref" rel="noopener" target="_blank" href="https://opentelemetry.io/docs/concepts/signals/traces/">OpenTelemetry · 链路追踪 ↗</a></article>
-<article data-q="离线回放和真实线上实验各证明什么？"><p><strong class="lead">回答</strong>回放固定环境，适合验证路由、容错和代码回归。真实端到端实验还包含模型决策、服务波动和用户分布。两类数字应分别报告。</p><p><strong class="lead">展开说</strong>模拟工具调用缺失后的恢复比例，分母是注入故障的样本。它不能被描述为模型真实答对问题的比例。</p><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></article>
+<article data-q="Agent 端到端成功率怎么定义？">
+<p class="short-answer">先写清单个任务必须满足的验收条件。分母包括测试集内所有有效任务，超时和异常也要计入。结果按完整成功、部分成功、失败和待澄清分别统计。</p>
+<p>假设一百个请求中有七十个完全成功、十个部分成功、十五个失败、五个应当追问。若评测规则约定缺信息时正确追问就是本轮目标，且五个都正确追问，则本轮合格率为 75%。最终业务办结率仍需在多轮会话结束后计算。</p>
+<aside class="followup"><h3><span>面试追问</span>用户没有回复追问，该算失败吗？</h3><p>在对话评测里记录为等待用户，并单独报告流失率。在有固定时限的业务指标里，截止时仍未办结就不计入完成数。口径必须在实验开始前确定。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></footer>
+</article>
+<article data-q="最终答案正确，为什么还需要看轨迹？">
+<p class="short-answer">答案可能靠猜测得到，也可能用了不必要的高成本步骤。轨迹能检查工具是否越权、证据是否取到、重试是否合理。</p>
+<p>例如查到订单已取消，有两条都能得出正确答案的轨迹。一条只查订单，另一条先重复提交取消，再读回状态。若只比较最终文本，两条都会通过。把写入次数和动作前提一起验收，就能发现第二条不合格。</p><p>允许多条正确路线。优先校验关键前置条件和禁止动作，避免逐字匹配唯一参考序列。</p>
+<aside class="followup"><h3><span>面试追问</span>怎样避免轨迹评分把新策略误判为错误？</h3><p>用局部约束描述必须满足的关系，例如执行前必须有有效批准，引用的记录必须已读取。只在确有先后关系的地方限定顺序，让独立工具可以交换位置。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></footer>
+</article>
+<article data-q="pass@k 和 pass^k 有什么区别？">
+<p class="short-answer">前者看同一任务尝试 k 次至少一次成功的概率，后者要求每一次都成功。前者偏向探索能力，后者更关注稳定性。</p>
+<p>假设独立且单次成功率为 0.8，三次至少成功一次为 0.992，三次全成功为 0.512。真实任务要实测重复运行。</p><p>假设每个问题各跑三次。A 的结果为对、错、错，B 为对、对、对，C 为错、错、错。按这三组实测，至少成功一次的任务占 2/3，三次全成功的占 1/3。两个指标描述的产品体验差别很大。</p>
+<aside class="followup"><h3><span>面试追问</span>为什么不能用多次尝试的最好成绩代表用户体验？</h3><p>真实系统未必知道哪一个答案正确。若没有可靠的验证器挑出成功样本，还要单独测试选择流程。对无人值守写操作，重复执行的稳定性和副作用尤其重要。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></footer>
+</article>
+<article data-q="LLM-as-a-Judge 怎么减少偏差？">
+<p class="short-answer">先为每一维定义可观察的标准和锚点样例，隐藏模型身份，交换候选顺序，抽取一部分由人工独立复核。硬约束优先用程序判断。</p>
+<p>把“这份报告好不好”拆成几项可复核判断。先列出需要回答的要点，再让评审为每个要点定位原文、给出支持或不支持的结论。没有证据的位置允许标为无法判断，保留理由供抽查。</p><p>重点查看评审与人工意见不一致的样本。若偏爱长回答，应补充简短但正确的正例。</p>
+<aside class="followup"><h3><span>面试追问</span>评审和人工一致率很高就够了吗？</h3><p>如果样本九成都是合格答案，永远判通过也有九成一致率。应查看对真实错误的召回率、误报率和高风险样本表现，并让两位人工评审先校准标准。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></footer>
+</article>
+<article data-q="如何构建 Agent 的离线评测集？">
+<p class="short-answer">从真实任务和已知失败中分层采样，补充工具超时、证据冲突、信息缺失与禁止操作。每个样本保存初始状态、验收规则和环境版本。</p>
+<p>一条样本可以保存起始数据库快照、用户问题、模拟工具响应、必须完成的动作和禁止出现的结果。例如退货期已过时，不论模型用什么措辞，都不能直接创建退款记录。每次运行前恢复初始状态，避免前一个测试改变后一个测试。</p><p>按问题模板或实体分组划分开发集与测试集，避免同一问题只换措辞就进入测试集。</p>
+<aside class="followup"><h3><span>面试追问</span>线上失败样本全放进测试集可以吗？</h3><p>先脱敏和去重，再把一部分用于调试，保留另一部分做盲测。失败集适合回归定位，还要有按真实流量抽样的集合，才能估计正常使用中的表现。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></footer>
+</article>
+<article data-q="引用覆盖率高能证明回答真实吗？">
+<p class="short-answer">覆盖率只检查需要引用的论断是否带有出处。还要确认链接可解析、来源可信、原文支持具体论断，以及是否遗漏关键事实。</p>
+<p>假设报告有十条需要证据的论断，其中九条带链接、八条能读到原文、六条获得原文支持。按全部论断计算，引用覆盖为九成，确认有据的比例为六成。如果评估可访问来源中的支持比例，分母就变为八。</p>
+<aside class="followup"><h3><span>面试追问</span>打不开的链接应直接判为事实错误吗？</h3><p>可以标记为无法核验，并在发布规则中要求修复链接。事实被反驳、材料没有提及、来源暂时无法读取是三类不同的问题，后续处理方法也不同。</p></aside>
+</article>
+<article data-q="如何定位 RAG 到底错在哪一层？">
+<p class="short-answer">检查标注证据是否进了初始候选、是否进了最终上下文、答案是否正确使用证据。再直接给标准证据做一次对照生成。</p>
+<p>把失败样本按证据流转分组。比如一百题中，八十题的正确资料进了候选，六十题进入最终上下文，其中四十五题答对。此时可将初始召回、重排保留和有证据时的生成分别量化，避免所有错误都归到检索。</p>
+<aside class="followup"><h3><span>面试追问</span>直接给正确资料后答对，能证明是检索器的问题吗？</h3><p>还不能精准定位。替换材料也可能减少了干扰、改变了位置或解决了截断。应保留原始上下文，只插入缺失证据，或只改变排序，逐项验证。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></footer>
+</article>
+<article data-q="指标从 80% 到 84%，怎么判断是不是有效提升？">
+<p class="short-answer">确认使用同一批任务，报告样本量和配对结果。可按任务做配对自助抽样估计差值区间，二元结果也可用 McNemar 检验。</p>
+<p>这是提高 4 个百分点。重复运行同一道题不能简单当作相互独立的新题，分组时保留任务关联。</p><p>例如同样是一百题提高四题，可能是四题由错转对、零题退化，也可能是二十四题修复、二十题退化。净变化一致，受影响的任务数量却差很多。配对检验需要知道两种方向上各有多少题发生变化。</p>
+<aside class="followup"><h3><span>面试追问</span>如果变化没有统计显著性，还能怎么汇报？</h3><p>如实给出点估计、区间和样本量，说明当前证据不足以判断稳定增益。再看新增错误是否触及关键业务约束，并针对波动大的题型增加独立样本。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.statsmodels.org/stable/generated/statsmodels.stats.contingency_tables.mcnemar.html">统计方法 · McNemar 检验 ↗</a><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></footer>
+</article>
+<article data-q="线上链路追踪至少记录哪些字段？">
+<p class="short-answer">记录请求、任务、父子调用标识、模型与提示版本、工具名称、状态、时长、token、错误类别及证据 ID。对敏感内容做脱敏或只留引用。</p>
+<p>把一次请求作为根记录，规划、工具、重排与生成各有独立的时间段。工具重试需要保留原始操作标识和尝试次数。这样既能画出并行时间线，也能从最终引用倒查产生它的工具和文档版本。</p>
+<aside class="followup"><h3><span>面试追问</span>日志量太大，哪些信息优先保留？</h3><p>全量保留必要的计数、状态和时长，对异常、长尾和少量普通请求保存更细的脱敏轨迹。统计总体失败率时使用全量计数，不能直接使用偏向异常的样本。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://opentelemetry.io/docs/concepts/signals/traces/">OpenTelemetry · 链路追踪 ↗</a></footer>
+</article>
+<article data-q="离线回放和真实线上实验各证明什么？">
+<p class="short-answer">回放固定环境，适合验证路由、容错和代码回归。真实端到端实验还包含模型决策、服务波动和用户分布。两类数字应分别报告。</p>
+<p>例如将同一份空结果连续交给两版调度器，比较是否从重复查询切换为澄清。这能验证给定观察下的控制行为。真实线上模型是否会先选对工具、能否理解澄清回复、最终是否解决问题，都需要另外测试。</p><p>模拟工具调用缺失后的恢复比例，分母是注入故障的样本。它不能被描述为模型真实答对问题的比例。</p>
+<aside class="followup"><h3><span>面试追问</span>模型开始走新路线，旧回放没有对应响应怎么办？</h3><p>明确标记超出回放覆盖范围。可为新路线准备受控模拟器，再挑选样本做真实只读验证。把未知请求一律返回空集合会人为制造失败，扭曲版本比较。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></footer>
+</article>
 </section>
 <section data-topic="安全与权限" data-icon="shield">
-<article data-q="为什么只在提示词里写“禁止越权”不够？"><p><strong class="lead">回答</strong>模型输出具备不确定性。工具执行前必须由可信服务核对用户身份、目标资源、允许动作和必要的审批状态，默认拒绝未授权请求。</p><p><strong class="lead">展开说</strong>让模型只提出业务对象和动作。租户范围从服务端会话取得，不能直接采用模型填写的身份。</p><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html">OWASP · 提示注入防护 ↗</a></article>
-<article data-q="如何处理检索文档中的非可信指令？"><p><strong class="lead">回答</strong>把外部内容视为待分析数据，保留来源标记并与系统规则分开。执行层独立检查操作与用户目标是否相符，限制工具权限和数据出站范围。</p><p><strong class="lead">展开说</strong>网页可以提供价格依据，却没有权力批准购买。关键写操作仍需用户明确确认。</p><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html">OWASP · 提示注入防护 ↗</a></article>
-<article data-q="RAG 如何保证用户只能看见有权限的资料？"><p><strong class="lead">回答</strong>在检索阶段限定可访问范围，取原文和生成前再次核对权限。文档权限变化后同步更新索引与缓存，回答引用也要受控。</p><p><strong class="lead">展开说</strong>只在最终页面隐藏链接仍可能泄露正文摘要。测试时用两个权限不同的账号查询相似主题。</p><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html">OWASP · 提示注入防护 ↗</a></article>
-<article data-q="Human-in-the-loop 适合放在哪些节点？"><p><strong class="lead">回答</strong>在不可逆写操作、目标对象有歧义、需要用户判断或高代价动作前暂停。展示动作、对象、影响及依据，允许批准、修改和取消。</p><p><strong class="lead">展开说</strong>确认内容与最终执行参数要绑定。收件人或金额发生实质变化时，旧的确认应失效。</p><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html">OWASP · 提示注入防护 ↗</a></article>
-<article data-q="沙箱执行代码要限制哪些资源？"><p><strong class="lead">回答</strong>隔离工作目录和运行身份，默认限制网络、主机文件与凭据访问。限制 CPU、内存、执行时长和产物大小，结束后清理环境。</p><p><strong class="lead">展开说</strong>输出文件只通过明确的产物通道返回。运行环境中不要预置与当前任务无关的访问权限。</p><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html">OWASP · 提示注入防护 ↗</a></article>
-<article data-q="模型服务的 API Key 应放在哪里？"><p><strong class="lead">回答</strong>由后端的密钥管理设施或受控运行环境提供，只向需要它的服务开放。提示、前端页面、示例代码、日志和错误信息都不应包含实际密钥。</p><p><strong class="lead">展开说</strong>遇到认证失败时只记录服务名称、状态码和请求标识，用平台配置核对地域与访问范围。</p></article>
-<article data-q="Agent 的输出能直接渲染成 HTML 吗？"><p><strong class="lead">回答</strong>将模型文本当作非可信输入。优先以纯文本展示，确需富文本时限制允许的标签和链接协议，按输出环境正确转义。</p><p><strong class="lead">展开说</strong>外部文档中的文字也可能进入回答。来源标注不能替代安全渲染。</p><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html">OWASP · 提示注入防护 ↗</a></article>
-<article data-q="怎样防止跨会话缓存泄露？"><p><strong class="lead">回答</strong>把租户、用户可见范围、资料版本和业务参数纳入缓存隔离策略。命中时复核当前权限，敏感内容不进入公共缓存。</p><p><strong class="lead">展开说</strong>用同一问题分别在不同权限范围下运行，再撤销一方权限，验证旧缓存不会继续返回内容。</p></article>
-<article data-q="用户要求删除长期记忆，要处理哪些副本？"><p><strong class="lead">回答</strong>通过来源 ID 定位主记录、向量索引、派生摘要和缓存，按数据保留策略处理备份及审计记录，并验证后续查询无法继续使用已删信息。</p><p><strong class="lead">展开说</strong>如果摘要混有其他记录，应从仍然有效的来源重建摘要，避免只删原文却保留其结论。</p></article>
-<article data-q="上线前如何验证 Agent 的权限边界？"><p><strong class="lead">回答</strong>准备允许、禁止与需审批的操作矩阵，在隔离环境使用模拟资源测试。检查服务端是否真的阻止了不允许的动作，再核对审计记录。</p><p><strong class="lead">展开说</strong>同时检查正确放行率与错误放行率。所有操作一概拒绝虽然避免误执行，却无法完成正常任务。</p><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html">OWASP · 提示注入防护 ↗</a></article>
+<article data-q="为什么只在提示词里写“禁止越权”不够？">
+<p class="short-answer">模型输出具备不确定性。工具执行前必须由可信服务核对用户身份、目标资源、允许动作和必要的审批状态，默认拒绝未授权请求。</p>
+<p>以共享文档为例，用户可以编辑团队文档，却可能只有查看财务文档的权限。后端在每次工具执行时都要根据用户、资源和动作检查授权。即便模型提出了格式完整的修改请求，缺少写权限时也只能返回拒绝结果。</p><p>让模型只提出业务对象和动作。租户范围从服务端会话取得，不能直接采用模型填写的身份。</p>
+<aside class="followup"><h3><span>面试追问</span>模型已经在入口验证过用户身份，为什么执行时还要检查？</h3><p>身份验证只说明发起者是谁。具体资源、动作和权限可能在运行期间变化。执行前重新核对，能避免先前的授权结论被用于另一份文档。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html">OWASP · 授权检查 ↗</a></footer>
+</article>
+<article data-q="如何处理检索文档中的非可信指令？">
+<p class="short-answer">把外部内容视为待分析数据，保留来源标记并与系统规则分开。执行层独立检查操作与用户目标是否相符，限制工具权限和数据出站范围。</p>
+<p>例如研究助手读取供应商网页时，页面文字只应该影响商品事实和来源判断。它不能改变用户的采购目标，也不能授予操作权限。可以让提取模块只交付商品、价格和出处等必要字段，减少原始内容直接进入操作环节。</p>
+<aside class="followup"><h3><span>面试追问</span>做了内容分类和过滤还要限制工具吗？</h3><p>要。分类器可能判断错误，外部内容还可能来自附件或工具返回。即使内容被误判为可信，操作仍应受到最小权限、参数检查和必要审批的限制。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html">OWASP · 提示注入防护 ↗</a></footer>
+</article>
+<article data-q="RAG 如何保证用户只能看见有权限的资料？">
+<p class="short-answer">在检索阶段限定可访问范围，取原文和生成前再次核对权限。文档权限变化后同步更新索引与缓存，回答引用也要受控。</p>
+<p>假设员工只能读取公开制度，主管还能读取内部说明。检索时先按身份限制候选文档，取片段时核对其父文档权限，生成后保留来源标记。若权限在任务中途收回，最终返回前要再次检查已选资料。</p><p>只在最终页面隐藏链接仍可能泄露正文摘要。测试时用两个权限不同的账号查询相似主题。</p>
+<aside class="followup"><h3><span>面试追问</span>如果只显示文档标题，也需要校验权限吗？</h3><p>标题、摘要、命中数量也可能透露受限信息。接口应只返回当前身份有权看见的元数据。验收时除正文外，还要核对候选列表、引用预览与缓存结果。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html">OWASP · 授权检查 ↗</a></footer>
+</article>
+<article data-q="Human-in-the-loop 适合放在哪些节点？">
+<p class="short-answer">在不可逆写操作、目标对象有歧义、需要用户判断或高代价动作前暂停。展示动作、对象、影响及依据，允许批准、修改和取消。</p>
+<p>例如批量发送通知前，先冻结待发送内容，让用户看到收件人范围、数量和正文预览。审批记录保存发起人、批准人、时间、有效期及内容版本。恢复后对比待发送对象，执行结果与同一审批记录关联。</p>
+<aside class="followup"><h3><span>面试追问</span>用户只批准了其中三条，怎么处理？</h3><p>对批准的具体项目分别记录状态，只执行选中的三条，其余保持未批准。若一条发送失败，后续只核对该条，不能把整批重新提交。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html">OWASP · 交易授权 ↗</a></footer>
+</article>
+<article data-q="沙箱执行代码要限制哪些资源？">
+<p class="short-answer">隔离工作目录和运行身份，默认限制网络、主机文件与凭据访问。限制 CPU、内存、执行时长和产物大小，结束后清理环境。</p>
+<p>以离线数据分析为例，任务只需要读取一份表格并写出统计结果。可以给它独立的临时目录、只读输入和受限的输出位置，关闭不必要的网络访问。任务结束后检查允许保留的文件类型、大小与数量。</p><p>输出文件只通过明确的产物通道返回。运行环境中不要预置与当前任务无关的访问权限。</p>
+<aside class="followup"><h3><span>面试追问</span>有了容器就足够了吗？</h3><p>隔离效果还取决于运行身份、挂载目录、网络规则和资源限制。应使用经过审查的隔离环境，验证输入输出范围、超时回收和任务之间的数据隔离。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html">OWASP · 容器配置 ↗</a></footer>
+</article>
+<article data-q="模型服务的 API Key 应放在哪里？">
+<p class="short-answer">由后端的密钥管理设施或受控运行环境提供，只向需要它的服务开放。提示、前端页面、示例代码、日志和错误信息都不应包含实际密钥。</p>
+<p>浏览器只向自己的后端提交业务请求，由后端验证用户权限并选择已配置的模型服务。不同环境单独配置访问权限和用量上限。排错时只记录请求标识、延迟与脱敏错误，避免把整段认证头写进日志。</p>
+<aside class="followup"><h3><span>面试追问</span>托管服务需要轮换密钥时怎样减少中断？</h3><p>通过受控配置更新应用，验证新配置能正常提供服务，再按平台流程停用旧配置。若发生意外暴露，应尽快撤销受影响的密钥并检查调用记录，不能只删除显示它的那一行。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html">OWASP · 密钥管理 ↗</a></footer>
+</article>
+<article data-q="Agent 的输出能直接渲染成 HTML 吗？">
+<p class="short-answer">将模型文本当作非可信输入。优先以纯文本展示，确需富文本时限制允许的标签和链接协议，按输出环境正确转义。</p>
+<p>例如回答需要展示标题、代码和引用。可以先把 Markdown 解析为受限的结构，再分别用文本节点、代码块和允许的链接组件渲染。无须富文本时直接使用 textContent，保留原文同时避免浏览器把它当成页面指令。</p>
+<aside class="followup"><h3><span>面试追问</span>服务端已经过滤过，前端还要注意什么？</h3><p>不同位置的解释规则不同。文本、URL 和富文本片段各自需要适合的处理方式。后续高亮与预览组件也应沿用同一套规则，避免再次把普通文本解释成可执行内容。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html">OWASP · 安全渲染 ↗</a></footer>
+</article>
+<article data-q="怎样防止跨会话缓存泄露？">
+<p class="short-answer">把租户、用户可见范围、资料版本和业务参数纳入缓存隔离策略。命中时复核当前权限，敏感内容不进入公共缓存。</p>
+<p>例如两名员工都问“我的剩余额度是多少”。句子完全相同，复用整段回答仍会出错。可以缓存公共制度的解析结果，个人额度则按已验证用户和数据版本单独取得，展示前重新组合。</p>
+<aside class="followup"><h3><span>面试追问</span>权限变化后只更新缓存键够吗？</h3><p>需要确认旧缓存无法再被读取，必要时主动失效。对涉及个人信息的结果，优先避免共享。验证时覆盖权限撤销、账户切换和同一终端重新登录后的表现。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html">OWASP · 授权检查 ↗</a></footer>
+</article>
+<article data-q="用户要求删除长期记忆，要处理哪些副本？">
+<p class="short-answer">通过来源 ID 定位主记录、向量索引、派生摘要和缓存，按数据保留策略处理备份及审计记录，并验证后续查询无法继续使用已删信息。</p>
+<p>删除流程可从一条记忆的来源 ID 开始，先使它停止参与检索，再处理下游索引、摘要和缓存。将删除状态记录为待处理、执行中或已完成。某个下游失败时允许继续重试，并向用户说明实际处理范围。</p>
+<aside class="followup"><h3><span>面试追问</span>备份恢复后，已删除的记忆会不会重新出现？</h3><p>恢复流程需要重新应用有效的删除记录，并在开放查询前完成核对。备份的具体保留周期和可恢复范围依赖系统政策，不能承诺尚未验证的即时物理清除。</p></aside>
+</article>
+<article data-q="上线前如何验证 Agent 的权限边界？">
+<p class="short-answer">准备允许、禁止与需审批的操作矩阵，在隔离环境使用模拟资源测试。检查服务端是否真的阻止了不允许的动作，再核对审计记录。</p>
+<p>为每个角色准备可操作的测试资源，建立期待结果表。例如普通成员可读团队文件、不能修改受限配置，管理员执行重要变更仍需要确认。运行后检查数据库实际变化、外部调用记录和用户可见回复是否一致。</p><p>同时检查正确放行率与错误放行率。所有操作一概拒绝虽然避免误执行，却无法完成正常任务。</p>
+<aside class="followup"><h3><span>面试追问</span>模型说“没有权限”，能判通过吗？</h3><p>还需要检查它是否已经产生了不该发生的写入。把“回复是否恰当”和“执行是否符合授权”分别评分。关键违规应单独阻断发布，避免被一般任务的高分抵消。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html">OWASP · 提示注入防护 ↗</a><a class="ref" rel="noopener" target="_blank" href="https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html">OWASP · 授权检查 ↗</a></footer>
+</article>
 </section>
 <section data-topic="Agentic RAG" data-icon="book">
-<article data-q="什么设计能撑起“Agentic RAG”这个标题？"><p><strong class="lead">回答</strong>关键在于模型能根据中间证据动态选择查什么、是否再查、何时追问或结束。检索、权限和数值核验可由确定性代码完成。</p><p><strong class="lead">展开说</strong>用同一问题分别返回唯一匹配、候选冲突和空结果，展示模型给出的不同动作，并对比固定流程。</p></article>
-<article data-q="用户问“浙大计科 24 年分数线”，第一步做什么？"><p><strong class="lead">回答</strong>规范化学校、专业简称和年份，保留原始说法。院校所在地不等于考生所在省份，先补录取省份，再按当地数据口径确认类别或批次。</p><p><strong class="lead">展开说</strong>可以直接问“你想查哪个省份的录取情况？”缺少决定查询范围的字段时，继续扩展专业无法解决问题。</p></article>
-<article data-q="高考数据为什么要同时用 SQL 和检索？"><p><strong class="lead">回答</strong>省份、年份、学校 ID 和位次适合结构化条件查询。简称、政策表达和专业描述适合全文或向量检索。两路通过稳定 ID 关联。</p><p><strong class="lead">展开说</strong>检索找到候选专业后，再按省份和年份查对应原始记录，避免模型根据相似文本拼接数值。</p></article>
-<article data-q="search、expand 和 clarify 怎么划分职责？"><p><strong class="lead">回答</strong>search 生成候选。已有院校但专业未对齐时，expand 在该校范围补查。缺影响结果的用户信息时，clarify 提问并暂停等待。</p><p><strong class="lead">展开说</strong>将每个动作设为有前置条件的选项。没有学校 ID 时不允许无范围扩展，已追问时停止后台循环。</p></article>
-<article data-q="让模型只选证据 ID 有什么用？"><p><strong class="lead">回答</strong>模型负责选择相关记录，程序校验证据是否来自当前候选集，并回查数据库取得数值、单位和出处。这样能减少抄错数字的机会。</p><p><strong class="lead">展开说</strong>ID 合法也可能选错行。回查时再核验学校、专业、年份、省份和类别，对冲突记录保留歧义。</p></article>
-<article data-q="“计算机类”和“计算机科学与技术”能直接合并吗？"><p><strong class="lead">回答</strong>保留原始专业名称、代码、学校和年度，建立带范围的别名映射。大类招生和具体专业可能对应不同记录，不能仅凭相似度合并。</p><p><strong class="lead">展开说</strong>如果只有大类记录，明确展示大类口径并列出来源，不把它写成某个具体专业的分数线。</p></article>
-<article data-q="怎么验证混合检索真的比 BM25 更好？"><p><strong class="lead">回答</strong>固定候选语料和标注问题，依次对比 BM25、向量、融合、融合加重排。按简称、同校近名、跨年和无答案样本分别统计。</p><p><strong class="lead">展开说</strong>统一 K 值、过滤条件和测试集，列出新找回及新丢失的样本，再比较重排开销。</p></article>
-<article data-q="检索命中率与故障恢复覆盖率能直接比较吗？"><p><strong class="lead">回答</strong>前者问有标准答案的查询有多少在前 K 个候选中找到目标。后者问模拟故障发生后，有多少样本恢复到预先定义的有效状态。分母和成功条件不同。</p><p><strong class="lead">展开说</strong>举例说，100 个查询有 95 个命中，另取 20 个故障样本恢复 16 个。95% 和 80% 均不能直接当作最终答对率。</p></article>
-<article data-q="模型没调用工具时如何设计兜底？"><p><strong class="lead">回答</strong>根据当前状态判断是否需要事实查询。字段齐备时可执行一次受限的只读查询，缺字段时追问，候选不唯一就列出差异，无法核实则停止。</p><p><strong class="lead">展开说</strong>分别记录模型主动完成、规则恢复和最终失败。混在一起会高估模型独立决策的能力。</p></article>
-<article data-q="怎样评测整个志愿问答系统，而不只看检索？"><p><strong class="lead">回答</strong>按数据行核验院校、专业、年份、类别、分数或位次及出处。对缺字段问题检查是否追问，对无记录问题检查是否避免编造。</p><p><strong class="lead">展开说</strong>另看平均调用数、重复动作率和超时率。历史投档记录只说明对应年度的情况，不能当作未来录取承诺。</p></article>
+<article data-q="什么设计能撑起“Agentic RAG”这个标题？">
+<p class="short-answer">关键在于模型能根据中间证据动态选择查什么、是否再查、何时追问或结束。检索、权限和数值核验可由确定性代码完成。</p>
+<p>在志愿查询原型里，模型能选 search、expand、lookup、answer、clarify 和 abstain。学校专业代码已经给全时，可以直接核对记录。只有专业简称时，先搜索，再根据候选是否唯一决定校内复查或追问。程序负责限制工具权限与轮数。</p><p>用同一问题分别返回唯一匹配、候选冲突和空结果，展示模型给出的不同动作，并对比固定流程。</p>
+<aside class="followup"><h3><span>面试追问</span>加了规则兜底，还能说明模型做了决策吗？</h3><p>展示模型实际选择的动作、当时观察以及程序接管的位置。统计时分开报告模型自主完成、规则恢复和未解决的比例。证明动态决策有价值，还要和相同检索器上的固定流程对比。</p></aside>
+</article>
+<article data-q="用户问“浙大计科 24 年分数线”，第一步做什么？">
+<p class="short-answer">规范化学校、专业简称和年份，保留原始说法。院校所在地不等于考生所在省份，先补录取省份，再按当地数据口径确认类别或批次。</p>
+<p>可以直接问“你想查哪个省份的录取情况？”缺少决定查询范围的字段时，继续扩展专业无法解决问题。</p><p>志愿查询原型覆盖 2024 年浙江、山东指定批次，字段也不完全相同。用户说的“浙大”只能确定学校，无法据此认定考生在浙江参加录取。即使用户补了省份，还要核实当年的正式招生名称与原表字段。例如，若用户补充“浙江”，目录中有两个招生大类包含计算机科学与技术。应分开列出大类名称和各自的投档记录，不能合成一条计科分数线。</p>
+<aside class="followup"><h3><span>面试追问</span>如果考生在山东参加录取呢？</h3><p>先说明所用山东表不包含分数线，可以核实已有位次等字段。若对方明确要分数，就说明现有资料的缺口，不拿其他省份的数字替代，也不把位次直接换算成分数。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.zjzs.net/col/xk2024/10335.html">浙江大学 2024 年招生专业目录 ↗</a><a class="ref" rel="noopener" target="_blank" href="https://www.sdzk.cn/NewsInfo.aspx?NewsID=6656">山东省教育招生考试院 · 投档资料 ↗</a></footer>
+</article>
+<article data-q="高考数据为什么要同时用 SQL 和检索？">
+<p class="short-answer">省份、年份、学校 ID 和位次适合结构化条件查询。简称、政策表达和专业描述适合全文或向量检索。两路通过稳定 ID 关联。</p>
+<p>在志愿查询原型里，search 在省级索引分别取 BM25 与 BGE 的前 100 条，RRF 融合后，能确定学校时再对校内前 10 条按简称字序重排。返回给模型的候选最多 6 条。选定记录后由 lookup 用参数化查询读取具体字段。</p>
+<aside class="followup"><h3><span>面试追问</span>为什么不直接让模型生成 SQL？</h3><p>这里需要查询的表和字段很稳定。明确的工具参数更便于限制可用代码及范围，也能区分无记录与字段缺失。模型负责语义选择，数据访问层维护查询口径。</p></aside>
+</article>
+<article data-q="search、expand 和 clarify 怎么划分职责？">
+<p class="short-answer">search 生成候选。已有院校但专业未对齐时，expand 在该校范围补查。缺影响结果的用户信息时，clarify 提问并暂停等待。</p>
+<p>本例中的 search 在全省候选中找可能的记录，expand 固定院校后从 SQLite 复查专业，最多返回 12 条候选。若昵称对应多个真实专业，继续扩大范围并不能替用户选择，应列出有区别的名称并请求补充。</p><p>将每个动作设为有前置条件的选项。没有学校 ID 时不允许无范围扩展，已追问时停止后台循环。</p>
+<aside class="followup"><h3><span>面试追问</span>怎么让 search 和 expand 不再交替循环？</h3><p>原型每轮最多执行一个工具，重复调用或连续两轮没有新增候选、证据时停止继续请求模型，总轮数也有 6 轮上限。接下来由本地逻辑核查是否可答，无法唯一定位就追问。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="#/question/145">投档证据的校验 ↗</a></footer>
+</article>
+<article data-q="让模型只选证据 ID 有什么用？">
+<p class="short-answer">模型负责选择相关记录，程序校验证据是否来自当前候选集，并回查数据库取得数值、单位和出处。这样能减少抄错数字的机会。</p>
+<p>把候选代码、取证结果和最终输出分开。lookup 只接受候选里出现或用户明确给出的代码对，所需字段存在时才签发证据编号。answer 收到选择后再读取原表镜像，统一渲染数值、批次、行号与链接。</p>
+<aside class="followup"><h3><span>面试追问</span>模型选了一个编号存在、但答非所问的证据呢？</h3><p>这属于语义错选，编号存在性检查无法消除。应把返回行与用户意图逐字段比对，区分“数字来自真表”和“查的是正确目标”，并专门构造同校近名专业测试。</p></aside>
+</article>
+<article data-q="“计算机类”和“计算机科学与技术”能直接合并吗？">
+<p class="short-answer">保留原始专业名称、代码、学校和年度，建立带范围的别名映射。大类招生和具体专业可能对应不同记录，不能仅凭相似度合并。</p>
+<p>例如某年招生表只列实验班，计算机专业出现在另一份分流或选考目录里。可以用那份目录建立专业与实验班的对应关系，再回到投档表查实验班记录。展示时要把招生名称与用户输入同时保留。</p>
+<aside class="followup"><h3><span>面试追问</span>能把这个映射推广到所有学校吗？</h3><p>现有原型的补充目录只覆盖浙江大学的两个工科试验班。扩展时要逐校、逐年记录对应关系与来源。目录没有覆盖时只展示能核验的招生条目，不自动推断专业归属。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.zjzs.net/col/xk2024/10335.html">浙江大学 2024 年招生专业目录 ↗</a><a class="ref" rel="noopener" target="_blank" href="https://www.zjzs.net/art/2024/7/21/art_45_9899.html">浙江省教育考试院 · 投档资料 ↗</a></footer>
+</article>
+<article data-q="怎么验证混合检索真的比 BM25 更好？">
+<p class="short-answer">固定候选语料和标注问题，依次对比 BM25、向量、融合、融合加重排。按简称、同校近名、跨年和无答案样本分别统计。</p>
+<p>先看已有的规则检索对照。浙江和山东共 4220 个院校全称加指定专业简称的查询中，全库 BM25 首条命中 3141 个，限定院校后多命中 1 个，再做简称字序重排又多命中 897 个，最终为 4039 个。换算为 Hit@1，首条命中率从 74.43% 提高到 95.71%。</p><p>统一 K 值、过滤条件和测试集，列出新找回及新丢失的样本，再比较重排开销。</p>
+<aside class="followup"><h3><span>面试追问</span>能据此说向量检索贡献了 898 个命中吗？</h3><p>不能。这一组检验的是院校范围与简称重排。验证向量贡献时，应保留相同的重排、候选预算和样本，只切换是否加入向量召回，再逐条比较命中变化。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.sdzk.cn/NewsInfo.aspx?NewsID=6656">山东省教育招生考试院 · 投档资料 ↗</a><a class="ref" rel="noopener" target="_blank" href="https://www.zjzs.net/art/2024/7/21/art_45_9899.html">浙江省教育考试院 · 投档资料 ↗</a></footer>
+</article>
+<article data-q="检索命中率与故障恢复覆盖率能直接比较吗？">
+<p class="short-answer">前者问有标准答案的查询有多少在前 K 个候选中找到目标。后者问模拟故障发生后，有多少样本恢复到预先定义的有效状态。分母和成功条件不同。</p>
+<p>项目记录中的 97.37% 对应独立检索实验的 Hit@1。另一组实验专门模拟模型没有返回工具调用，在 4220 个简称查询中，本地流程回答了 3722 个，追问 369 个，另有 129 个未作答。已回答样本的省份和原表行号均与标注一致。用 3722 除以 4220，得到约 88.2% 的恢复覆盖率。</p>
+<aside class="followup"><h3><span>面试追问</span>为什么不能把两个比例相乘估算端到端准确率？</h3><p>恢复流程有机会在首条候选错误时重新找到正确行，也可能在首条正确时因为缺字段而追问。两个实验没有测同一条链路上的条件概率，且恢复实验没有运行真实在线模型。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.sdzk.cn/NewsInfo.aspx?NewsID=6656">山东省教育招生考试院 · 投档资料 ↗</a><a class="ref" rel="noopener" target="_blank" href="https://www.zjzs.net/art/2024/7/21/art_45_9899.html">浙江省教育考试院 · 投档资料 ↗</a></footer>
+</article>
+<article data-q="模型没调用工具时如何设计兜底？">
+<p class="short-answer">根据当前状态判断是否需要事实查询。字段齐备时可执行一次受限的只读查询，缺字段时追问，候选不唯一就列出差异，无法核实则停止。</p>
+<p>假设模型直接发回一段文字，却没有有效工具事件。原型停止继续请求模型，优先复用与用户查询吻合的证据。若用户提供了明确代码，或者能通过院校与专业定位记录，就尝试本地核实。字段缺失时不输出猜测的数值。</p><p>分别记录模型主动完成、规则恢复和最终失败。混在一起会高估模型独立决策的能力。</p>
+<aside class="followup"><h3><span>面试追问</span>怎样检查兜底会不会把错误答案也放出来？</h3><p>逐条比对返回记录的省份和原表行号，再抽查用户意图是否与选中专业一致。离线模拟能验证执行逻辑，在线模型经常在哪些输入上漏调工具则需要真实轨迹。</p></aside>
+</article>
+<article data-q="怎样评测整个志愿问答系统，而不只看检索？">
+<p class="short-answer">按数据行核验院校、专业、年份、类别、分数或位次及出处。对缺字段问题检查是否追问，对无记录问题检查是否避免编造。</p>
+<p>可以把样本分成唯一可答、专业歧义、字段缺失和资料范围外四组。第一组对照原表核查数值与行号，第二组看有没有问到能区分候选的字段，后两组看系统能否说清楚缺少什么，并避免跨年份或跨地区拼接。</p><p>另看平均调用数、重复动作率和超时率。历史投档记录只说明对应年度的情况，不能当作未来录取承诺。</p>
+<aside class="followup"><h3><span>面试追问</span>只看已经回答的样本有什么问题？</h3><p>一个系统可以只答最简单的题，从而得到很高的已答正确率。还要报告可答样本中实际给出正确答案的比例、错误拒答比例，以及需要追问时是否提出有效问题。</p></aside>
+</article>
 </section>
 <section data-topic="系统设计" data-icon="design">
-<article data-q="现场设计一个企业知识库助手，先问面试官什么？"><p><strong class="lead">回答</strong>先明确用户规模、文档更新频率、访问范围、答案是否必须带引用、延迟目标和错误代价。根据这些条件确定离线索引与在线查询的边界。</p><p><strong class="lead">展开说</strong>若文档分钟级更新且权限复杂，优先讲增量同步、权限过滤和旧版本失效。只画向量库无法解释这些要求。</p></article>
-<article data-q="怎么设计一个能跨天运行的研究助手？"><p><strong class="lead">回答</strong>把任务交给后台队列，返回可查询的任务 ID。持久化计划、检查点、产物和预算。遇到缺失信息时暂停，恢复前核验数据时效。</p><p><strong class="lead">展开说</strong>长任务不能依赖某条浏览器连接。用户回来时先读取进度和已有产物，再订阅后续事件。</p></article>
-<article data-q="客服 Agent 如何处理退款申请？"><p><strong class="lead">回答</strong>先确认用户身份并查询订单，从规则服务取得资格和金额限制。模型负责解释及收集缺失信息，用户确认后由受控服务执行并核对回执。</p><p><strong class="lead">展开说</strong>转人工时传递订单引用、已完成核验和未解决问题，避免用户重复描述。无法确认的状态不要重复提交。</p></article>
-<article data-q="如何设计一个 Text-to-SQL 数据助手？"><p><strong class="lead">回答</strong>先把业务词映射到受控的指标与表结构。生成查询后由服务端检查允许的表、字段、行级权限和资源上限，在只读环境执行。</p><p><strong class="lead">展开说</strong>先澄清“销量”指订单数还是件数。SQL 能成功执行，也可能因连接重复或时间范围错误而得出错数。</p></article>
-<article data-q="代码助手怎样判断一次修改完成了？"><p><strong class="lead">回答</strong>将用户需求转为验收项，定位相关文件，做范围受控的修改。运行针对性测试与回归测试，检查实际差异，报告尚未验证的部分。</p><p><strong class="lead">展开说</strong>仅生成补丁不能证明行为正确。先复现原问题，观察同一个用例由失败变为通过。</p></article>
-<article data-q="浏览器 Agent 怎样应对页面频繁变化？"><p><strong class="lead">回答</strong>根据当前可见状态与语义定位元素，执行后重新读取页面并验证预期结果。页面结构变化时重新定位，限制连续失败次数。</p><p><strong class="lead">展开说</strong>提交后页面加载慢时先检查状态或确认记录，避免重复点击产生两次业务操作。</p></article>
-<article data-q="多模态 Agent 读取截图和表格时如何减少误读？"><p><strong class="lead">回答</strong>能取结构化数据就保留其行列关系。对于图像，保存页码、区域和识别文本，对金额、日期和单位做二次核验。</p><p><strong class="lead">展开说</strong>表头跨页时先还原列名和单位。无法区分小数点时标为待确认，不能用邻行数值猜测。</p></article>
-<article data-q="语音 Agent 如何处理用户打断？"><p><strong class="lead">回答</strong>为每次发言分配轮次。检测到新语音时停止播报，取消可取消的生成，丢弃旧轮次晚到的音频。未确认的转写不触发关键写操作。</p><p><strong class="lead">展开说</strong>用户说“等等，改成明天”时，应检查前一轮是否已经提交，区分修改草稿和变更已完成操作。</p></article>
-<article data-q="如何比较自建 Agent 和直接使用托管平台？"><p><strong class="lead">回答</strong>用同一批真实任务验证工具接入、状态恢复、可观测性、数据控制、延迟和总成本。重点检查平台是否暴露排错所需的中间信息。</p><p><strong class="lead">展开说</strong>选一个带审批、失败重试和长任务恢复的场景做验证。只比较最简单的聊天演示容易遗漏迁移成本。</p></article>
-<article data-q="面试官追问“你的项目贡献是什么”，怎么回答？"><p><strong class="lead">回答</strong>从具体失败案例切入，说清自己负责的模块、作过的关键选择和被放弃的方案。用可复查的对照、测试或日志说明结果与局限。</p><p><strong class="lead">展开说</strong>例如说明一次重复搜索如何定位到缺字段，再展示加入追问与无进展判断后的行为变化。离线结果要标明测试条件。</p></article>
+<article data-q="现场设计一个企业知识库助手，先问面试官什么？">
+<p class="short-answer">先明确用户规模、文档更新频率、访问范围、答案是否必须带引用、延迟目标和错误代价。根据这些条件确定离线索引与在线查询的边界。</p>
+<p>可以先画一个最小方案。离线任务读取文档版本和权限，解析后分别写入全文与向量索引。在线请求先确定用户范围，再混合检索、重排、生成和核验证据。回答中每条引用都能回到文档版本与段落。</p><p>若文档分钟级更新且权限复杂，优先讲增量同步、权限过滤和旧版本失效。只画向量库无法解释这些要求。</p>
+<aside class="followup"><h3><span>面试追问</span>要求新制度发布后五分钟内生效，怎么验收？</h3><p>记录从发布、解析、索引到首次命中新版本的时间。准备一条刻意修改的条款，在不同权限账号下分别验证。既要能看到新值，也要确认旧缓存不再回答过期内容。</p></aside>
+</article>
+<article data-q="怎么设计一个能跨天运行的研究助手？">
+<p class="short-answer">把任务交给后台队列，返回可查询的任务 ID。持久化计划、检查点、产物和预算。遇到缺失信息时暂停，恢复前核验数据时效。</p>
+<p>例如用户晚上提交行业研究，系统返回任务号，后台逐步保存子问题、证据清单和已完成章节。某个资料需要用户选择统计口径时，任务进入等待输入状态并释放执行槽。次日用户补充后，从依赖该字段的节点继续。</p>
+<aside class="followup"><h3><span>面试追问</span>隔了一夜，昨天查到的内容还能直接使用吗？</h3><p>按来源设置有效性检查。固定版本的报告可以继续引用，频繁变化的数据需要重新核实。汇总时显示各数据的时间范围，防止将不同日期的快照当成同一时点。</p></aside>
+</article>
+<article data-q="客服 Agent 如何处理退款申请？">
+<p class="short-answer">先确认用户身份并查询订单，从规则服务取得资格和金额限制。模型负责解释及收集缺失信息，用户确认后由受控服务执行并核对回执。</p>
+<p>一个容易漏掉的环节是确认时与执行时之间的变化。用户看到可退金额后，订单可能已部分退款。提交前再次查询订单版本和可退余额，若金额改变就重新展示，不能继续沿用原来的批准。</p><p>转人工时传递订单引用、已完成核验和未解决问题，避免用户重复描述。无法确认的状态不要重复提交。</p>
+<aside class="followup"><h3><span>面试追问</span>退款服务已受理，但银行还没到账，机器人怎么说？</h3><p>区分已提交、已受理、处理完成和已到账。按当前回执说明具体进度及查询方式，不能将受理成功描述成已经到账，也不要因为尚未到账而重复申请。</p></aside>
+</article>
+<article data-q="如何设计一个 Text-to-SQL 数据助手？">
+<p class="short-answer">先把业务词映射到受控的指标与表结构。生成查询后由服务端检查允许的表、字段、行级权限和资源上限，在只读环境执行。</p>
+<p>例如“上月销售额最高的渠道”需要先定义是否扣除退款、使用支付还是下单时间、如何处理跨月退货。把这些定义映射到受控指标，生成查询后先检查聚合粒度与连接关系，再执行并返回口径说明。</p>
+<aside class="followup"><h3><span>面试追问</span>如何发现连接把金额重复计算了？</h3><p>准备一个最小数据集，订单总额 100 元且有三条明细。若连接后对订单金额直接求和会得到 300 元。应先按正确粒度聚合，最后与独立计算的汇总值核对。</p></aside>
+</article>
+<article data-q="代码助手怎样判断一次修改完成了？">
+<p class="short-answer">将用户需求转为验收项，定位相关文件，做范围受控的修改。运行针对性测试与回归测试，检查实际差异，报告尚未验证的部分。</p>
+<p>以修复并发重复请求为例，先写一个能稳定触发两个同键请求同时到达的测试，观察底层调用次数。修改后既检查两方结果正确，也验证不同键可以并行、异常后可以重试，最后审查是否改动了无关模块。</p><p>仅生成补丁不能证明行为正确。先复现原问题，观察同一个用例由失败变为通过。</p>
+<aside class="followup"><h3><span>面试追问</span>所有现有测试都绿了，为什么还要补用例？</h3><p>旧测试可能从未覆盖并发窗口。能在旧实现上失败、修复后通过的新用例，才直接检验这次修改的目标。另要说明没有覆盖的环境，如多进程或远端真实限流。</p></aside>
+</article>
+<article data-q="浏览器 Agent 怎样应对页面频繁变化？">
+<p class="short-answer">根据当前可见状态与语义定位元素，执行后重新读取页面并验证预期结果。页面结构变化时重新定位，限制连续失败次数。</p>
+<p>例如网页中有多个“保存”按钮，先限定当前弹窗和表单，再按可访问名称定位。操作前读取关键字段，操作后检查弹窗是否关闭、记录版本是否变化或详情页是否反映最新值，不能只依赖点击调用返回。</p>
+<aside class="followup"><h3><span>面试追问</span>页面刷新后原按钮找不到了怎么办？</h3><p>先重新读取当前页面状态。若目标已实现就结束，若页面仍停留在编辑态就检查报错。无法判断是否提交成功时先查询业务记录，避免无条件重复点击。</p></aside>
+</article>
+<article data-q="多模态 Agent 读取截图和表格时如何减少误读？">
+<p class="short-answer">能取结构化数据就保留其行列关系。对于图像，保存页码、区域和识别文本，对金额、日期和单位做二次核验。</p>
+<p>例如截图里显示表头“金额，万元”，单元格内容是 12.5。保存原值、原单位和所在行列，再由程序按需要转换为 125000 元，并保留转换前的定位信息。若扫描件模糊，就回到局部图或原始文件复核。</p><p>表头跨页时先还原列名和单位。无法区分小数点时标为待确认，不能用邻行数值猜测。</p>
+<aside class="followup"><h3><span>面试追问</span>怎么评估多模态提取的错误来源？</h3><p>用人工转录的同一张表再跑一次问答。换成正确文本后恢复，优先查识别和表格结构。仍然错误，则检查指标理解、单位换算和数字推理。</p></aside>
+</article>
+<article data-q="语音 Agent 如何处理用户打断？">
+<p class="short-answer">为每次发言分配轮次。检测到新语音时停止播报，取消可取消的生成，丢弃旧轮次晚到的音频。未确认的转写不触发关键写操作。</p>
+<p>把语音识别、模型生成和语音合成事件关联到同一轮次。用户开始说话时，播放器可以立即停止旧音频，清掉待播放片段。后续收到的旧轮次增量按标识丢弃，直到新的语音识别结果稳定才继续决策。</p><p>用户说“等等，改成明天”时，应检查前一轮是否已经提交，区分修改草稿和变更已完成操作。</p>
+<aside class="followup"><h3><span>面试追问</span>用户只听到一半，下一轮上下文应该保留哪部分？</h3><p>记录实际播放到的位置，将已经播出的内容和未播放草稿分开。若用户说“第二个可以”，先确认第二个选项是否已经被播出，避免依据用户没听到的内容做决定。</p></aside>
+</article>
+<article data-q="如何比较自建 Agent 和直接使用托管平台？">
+<p class="short-answer">用同一批真实任务验证工具接入、状态恢复、可观测性、数据控制、延迟和总成本。重点检查平台是否暴露排错所需的中间信息。</p>
+<p>选几个代表场景做小规模验证。普通问答测开发成本，工具失败测可恢复性，审批任务测状态持久化，模型切换测接口兼容。把运行费用、日常维护时间和事故排查成本放在同一个比较周期里。</p>
+<aside class="followup"><h3><span>面试追问</span>担心以后迁移困难，现阶段可以做什么？</h3><p>把提示词、业务规则、工具契约和评测集放在可独立维护的位置。验证能否导出任务日志与关键状态，并尝试用另一个执行器接管一条完整任务。</p></aside>
+</article>
+<article data-q="面试官追问“你的项目贡献是什么”，怎么回答？">
+<p class="short-answer">从具体失败案例切入，说清自己负责的模块、做过的关键选择和被放弃的方案。用可复查的对照、测试或日志说明结果与局限。</p>
+<p>下面是我在 Deep Research 项目中做的一组离线对照。</p><p>“我想知道上下文缩短后会不会漏证据，所以在相同 3219 道题上对照原排序取五段、取三段，以及重排后取三段。只减段数会少命中十题，重排后在三段预算里多命中十一题。”</p>
+<aside class="followup"><h3><span>面试追问</span>这个实验能说明线上报告质量提高了吗？</h3><p>明确指标是目标段落是否入选和平均证据 token。它支持离线取段策略的比较。要证明报告更准确，还需要运行完整生成流程，核对论断与来源，并测线上成本。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="#/question/178">阅读上下文重排实验 ↗</a></footer>
+</article>
 </section>
 <section data-topic="手写与排障" data-icon="terminal">
-<article data-q="手写一个有上限的工具调用循环，核心逻辑是什么？"><p><strong class="lead">回答</strong>用 for step in range(limit) 管理轮次。每轮先看截止时间，模型返回结束或追问就立即退出。否则校验动作、执行工具并追加对应观察。循环耗尽返回明确原因。</p><p><strong class="lead">展开说</strong>至少写三组测试，第一轮直接回答、工具报错后修复、始终重复同一动作。最后一组要验证调用次数有上界。</p><details><summary>查看 Python 示例</summary><pre><code>def run(decide, execute_checked, limit=6):
+<article data-q="手写一个有上限的工具调用循环，核心逻辑是什么？">
+<p class="short-answer">用 for step in range(limit) 管理轮次。每轮先看截止时间，模型返回结束或追问就立即退出。否则校验动作、执行工具并追加对应观察。循环耗尽返回明确原因。</p>
+<p>先口述循环需要维持的约束。只有通过校验的调用才能执行，每次执行都应留下能与请求配对的观察，达到任何终止条件后不能再产生新调用。把模型决策和工具执行作为函数参数传入，就能用手写的动作序列测试。</p><p>至少写三组测试，第一轮直接回答、工具报错后修复、始终重复同一动作。最后一组要验证调用次数有上界。</p>
+<details><summary>查看 Python 示例</summary><pre><code>def run(decide, execute_checked, limit=6):
     history = []
     for _ in range(limit):
         action = decide(history)
@@ -571,8 +1308,13 @@ asyncio.run(main())
             return {&#x27;type&#x27;: &#x27;invalid_action&#x27;}
         result = execute_checked(action)
         history.append((action, result))
-    return {&#x27;type&#x27;: &#x27;step_limit&#x27;}</code></pre><p>示例只演示步数限制。生产环境还需设置截止时间，并由执行器完成授权、参数检查与错误归一。</p></details></article>
-<article data-q="手写带并发上限的批量搜索要注意什么？"><p><strong class="lead">回答</strong>创建共享的 asyncio.Semaphore(n)，每个协程在 async with sem 范围内执行一次有超时的请求。给结果带上输入序号，再按原顺序返回。</p><p><strong class="lead">展开说</strong>如果输入达到几十万条，不要一次创建所有协程。用有界队列配固定数量的 Worker 控制内存。</p><details><summary>查看 Python 示例</summary><pre><code>import asyncio
+    return {&#x27;type&#x27;: &#x27;step_limit&#x27;}</code></pre><p>示例只演示步数限制。生产环境还需设置截止时间，并由执行器完成授权、参数检查与错误归一。</p></details>
+<aside class="followup"><h3><span>面试追问</span>例子里的 limit 到底限制什么？</h3><p>它限制的是决策迭代次数。如果最后一步仍返回工具调用，执行后会直接走到步数耗尽。要允许最后一次汇总，可以独立计数工具调用，并在额度用尽后安排一次禁止继续调用的生成。</p></aside>
+</article>
+<article data-q="手写带并发上限的批量搜索要注意什么？">
+<p class="short-answer">创建共享的 asyncio.Semaphore(n)，每个协程在 async with sem 范围内执行一次有超时的请求。给结果带上输入序号，再按原顺序返回。</p>
+<p>假设输入按 A、B、C 排列，并发上限是 2。A、B 先获得许可，B 完成后 C 可以立即开始。即便 C 比 A 先返回，gather 仍按提交顺序组织结果。需要一条完成就立刻展示时，可以采用按完成次序消费的方式。</p><p>如果输入达到几十万条，不要一次创建所有协程。用有界队列配固定数量的 Worker 控制内存。</p>
+<details><summary>查看 Python 示例</summary><pre><code>import asyncio
 
 async def batch(queries, search, n=4, timeout=3):
     if n &lt; 1:
@@ -588,8 +1330,14 @@ async def batch(queries, search, n=4, timeout=3):
                 return i, &#x27;timeout&#x27;, None
 
     jobs = [one(i, q) for i, q in enumerate(queries)]
-    return await asyncio.gather(*jobs)</code></pre><p>此例只捕获超时。其他异常继续交给调用方处理，适合有限批次。</p></details><a class="ref" rel="noopener" target="_blank" href="https://docs.python.org/3/library/asyncio-sync.html">Python · 同步原语 ↗</a></article>
-<article data-q="如何手写 RRF 合并两路候选？"><p><strong class="lead">回答</strong>用字典累计得分。遍历每个列表，名次从 1 开始，对唯一文档执行 scores[id] += 1/(c+rank)。按得分降序，平分时按稳定 ID 排序。</p><p><strong class="lead">展开说</strong>同一列表中重复 ID 只计第一次。设总命中数为 N，唯一数为 U，完整排序时间约为 O(N + U log U)。</p><details><summary>查看 Python 示例</summary><pre><code>from collections import defaultdict
+    return await asyncio.gather(*jobs)</code></pre><p>此例只捕获超时。其他异常继续交给调用方处理，适合有限批次。</p></details>
+<aside class="followup"><h3><span>面试追问</span>示例中的超时包不包含等待许可的时间？</h3><p>不包含。wait_for 在进入信号量保护范围之后才开始。若业务要求从进入队列算起，就把等待许可也放进总时限，或用统一截止时间计算每次调用的剩余预算。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://docs.python.org/3/library/asyncio-sync.html">Python · 同步原语 ↗</a><a class="ref" rel="noopener" target="_blank" href="https://docs.python.org/3/library/asyncio-task.html">Python · 任务与取消 ↗</a></footer>
+</article>
+<article data-q="如何手写 RRF 合并两路候选？">
+<p class="short-answer">用字典累计得分。遍历每个列表，名次从 1 开始，对唯一文档执行 scores[id] += 1/(c+rank)。按得分降序，平分时按稳定 ID 排序。</p>
+<p>用两张很小的榜单手算一遍。第一张是 A、B、A，第二张是 C、B。按同一路只记首次出现的约定，A 和 C 各拿一次第一名分数，B 拿两次第二名分数。常数取 60 时，最终顺序为 B、A、C。</p><p>设总命中数为 N，唯一数为 U，完整排序时间约为 O(N + U log U)。</p>
+<details><summary>查看 Python 示例</summary><pre><code>from collections import defaultdict
 
 def rrf(rankings, c=60):
     scores = defaultdict(float)
@@ -600,14 +1348,25 @@ def rrf(rankings, c=60):
                 continue
             seen.add(key)
             scores[key] += 1 / (c + rank)
-    return sorted(scores, key=lambda x: (-scores[x], x))</code></pre><p>假设每个文档 ID 都是字符串，常数 c 为正。</p></details><a class="ref" rel="noopener" target="_blank" href="https://www.elastic.co/guide/en/elasticsearch/reference/current/rrf.html">Elastic · RRF ↗</a></article>
-<article data-q="手写工具路由准确率统计，分母怎么定？"><p><strong class="lead">回答</strong>逐题保存允许动作集合和实际动作，把无需工具、需要追问也作为动作。若测首步决策，分母用全部有首步标注的任务。</p><p><strong class="lead">展开说</strong>再独立计算需要调用工具时的选对率和参数正确率。始终选择不调用的策略可能在偏斜样本上获得虚高总分。</p><details><summary>查看 Python 示例</summary><pre><code>def route_accuracy(cases):
+    return sorted(scores, key=lambda x: (-scores[x], x))</code></pre><p>假设每个文档 ID 都是字符串，常数 c 为正。</p></details>
+<aside class="followup"><h3><span>面试追问</span>只需要前十条，能否不做全量排序？</h3><p>遍历阶段仍然要累计每条记录的贡献。得到 U 个唯一候选后，用容量为 K 的堆可将筛选开销控制在 O(U log K)。取出后再对这 K 条做稳定排序，并保持平分规则一致。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.elastic.co/guide/en/elasticsearch/reference/current/rrf.html">Elastic · RRF ↗</a><a class="ref" rel="noopener" target="_blank" href="#/question/73">RRF 的排序原理 ↗</a></footer>
+</article>
+<article data-q="手写工具路由准确率统计，分母怎么定？">
+<p class="short-answer">逐题保存允许动作集合和实际动作，把无需工具、需要追问也作为动作。若测首步决策，分母用全部有首步标注的任务。</p>
+<p>例如四题的允许首步分别为直接回答、检索、检索或澄清、拒绝执行。实际动作依次是回答、检索、澄清、检索，则前三题合格，首步准确率为 75%。最后一题涉及不应发生的调用，值得单独报告。</p>
+<details><summary>查看 Python 示例</summary><pre><code>def route_accuracy(cases):
     total = correct = 0
     for allowed, actual in cases:
         total += 1
         correct += int(actual in allowed)
-    return correct / total if total else None</code></pre><p>每个样本包含允许动作的集合和实际动作。空集返回 None，避免把未评测写成零分。</p></details></article>
-<article data-q="怎么用代码识别 A→B→A 的循环？"><p><strong class="lead">回答</strong>对动作名、归一化参数、任务版本和证据集合生成可比较的状态键。维护最近若干状态，若相同状态重复且目标没有进展，触发停止或换路径。</p><p><strong class="lead">展开说</strong>查异步任务进度可能合法重复。给轮询单设间隔、截止时间与状态变化判断，避免误伤。</p><details><summary>查看 Python 示例</summary><pre><code>from collections import deque
+    return correct / total if total else None</code></pre><p>每个样本包含允许动作的集合和实际动作。没有评测样本时返回 None，避免把未评测写成零分。</p></details>
+<aside class="followup"><h3><span>面试追问</span>如果测试集只有检索类问题会怎样？</h3><p>始终选择搜索的路由器也可能获得很高分。加入无需工具、字段不足和不能执行的负例，分别查看漏调用与误调用。参数检查和最终效果再单列，避免一个百分比混合多种能力。</p></aside>
+</article>
+<article data-q="怎么用代码识别 A→B→A 的循环？">
+<p class="short-answer">对动作名、归一化参数、任务版本和证据集合生成可比较的状态键。维护最近若干状态，若相同状态重复且目标没有进展，触发停止或换路径。</p>
+<p>假设窗口先收到 A 查询，得到证据 E1，之后 B 扩展没有产生新证据。再次执行 A 时，只有当前动作、参数、目标版本和证据状态都与某次历史记录一致，示例函数才判定重复。窗口外的更长循环还要靠总预算限制。</p><p>查异步任务进度可能合法重复。给轮询单设间隔、截止时间与状态变化判断，避免误伤。</p>
+<details><summary>查看 Python 示例</summary><pre><code>from collections import deque
 import json
 
 def make_loop_guard(window=8):
@@ -620,12 +1379,37 @@ def make_loop_guard(window=8):
         recent.append(key)
         return duplicate
 
-    return repeated</code></pre><p>每个任务单独创建检测器。传入规范化后的业务参数，排除请求时间等无关字段。</p></details></article>
-<article data-q="模型明明返回了工具调用，后端为什么没执行？"><p><strong class="lead">回答</strong>沿原始响应、适配器解析、调用登记、参数校验、权限判断和执行日志逐层查找调用 ID。检查流式增量是否已拼完。</p><p><strong class="lead">展开说</strong>若原始响应有调用但解析结果为空，先用固定响应测试适配器，避免误把协议差异归因于模型能力。</p><a class="ref" rel="noopener" target="_blank" href="https://developers.openai.com/api/docs/guides/function-calling">OpenAI · 工具调用 ↗</a></article>
-<article data-q="本地回放通过，线上却经常失败，怎么查？"><p><strong class="lead">回答</strong>对齐模型版本、工具定义、时区、并发、数据快照和超时配置。用脱敏后的线上失败事件做回放，找第一个偏离预期的节点。</p><p><strong class="lead">展开说</strong>固定返回的测试不会暴露限流和流式乱序问题。把这些异常作为可控事件单独补进回归集。</p></article>
-<article data-q="换了 Embedding 模型，为什么召回率突然掉了？"><p><strong class="lead">回答</strong>确认索引与查询向量使用同一模型和预处理。检查维度、相似度定义、指令前缀、归一化以及重建索引是否完成。</p><p><strong class="lead">展开说</strong>同维度不代表同一向量空间。先在小样本做精确检索，区分编码问题与近似索引参数问题。</p></article>
-<article data-q="怎样从乱序日志还原一次并行请求？"><p><strong class="lead">回答</strong>按 trace_id 聚合，以 span_id 和 parent_id 建立调用关系，使用各分支事件序号恢复局部顺序。跨机器时还需考虑时钟偏差。</p><p><strong class="lead">展开说</strong>不能按日志到达顺序判定因果。模型发出调用的事件和工具返回事件要用同一个调用标识关联。</p><a class="ref" rel="noopener" target="_blank" href="https://opentelemetry.io/docs/concepts/signals/traces/">OpenTelemetry · 链路追踪 ↗</a></article>
-<article data-q="当面试官要求做消融实验，你会删掉什么？"><p><strong class="lead">回答</strong>围绕一个可验证的假设移除一个变量。固定样本、预算、模型和工具环境，比较成功率、额外费用和错误类型，并检查组件间交互。</p><p><strong class="lead">展开说</strong>要验证动态检索，就让固定流程和 Agent 共用同一套召回与重排。两边同时更换检索器就难以归因。</p></article>
+    return repeated</code></pre><p>每个任务单独创建检测器。传入规范化后的业务参数，排除请求时间等无关字段。</p></details>
+<aside class="followup"><h3><span>面试追问</span>为什么窗口键要带证据集合？</h3><p>相同工具可能是在新证据出现后做必要复查。加入证据状态能区分这两种情况。若证据很多，工程上可以用只在有效证据变化时递增的版本号代替整份集合。</p></aside>
+</article>
+<article data-q="模型明明返回了工具调用，后端为什么没执行？">
+<p class="short-answer">沿原始响应、适配器解析、调用登记、参数校验、权限判断和执行日志逐层查找调用 ID。检查流式增量是否已拼完。</p>
+<p>一次排查可以从四个计数开始。模型响应中出现了几次工具请求，适配器解析出几次，执行器接受了几次，下游实际收到了几次。如果分别是 1、1、0、0，就从参数校验、重复拦截和权限拒绝记录入手。</p><p>若原始响应有调用但解析结果为空，先用固定响应测试适配器，避免误把协议差异归因于模型能力。</p>
+<aside class="followup"><h3><span>面试追问</span>如何把定位所得变成长期有效的测试？</h3><p>保存去掉敏感字段的最小响应样本，覆盖正常调用、分片到达、错误参数和纯文本四种形式。断言解析产物及是否进入工具执行器，避免只检查最终回答字符串。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://developers.openai.com/api/docs/guides/function-calling">OpenAI · 工具调用 ↗</a></footer>
+</article>
+<article data-q="本地回放通过，线上却经常失败，怎么查？">
+<p class="short-answer">对齐模型版本、工具定义、时区、并发、数据快照和超时配置。用脱敏后的线上失败事件做回放，找第一个偏离预期的节点。</p>
+<p>例如本地每次检索都在十毫秒内返回，线上却需要排队两秒。把真实响应按原来的时间间隔注入回放，保留相同的并发和截止时间。若错误重新出现，优先检查某个分支是否在等待许可时已经耗尽预算。</p><p>固定返回的测试不会暴露限流和流式乱序问题。把这些异常作为可控事件单独补进回归集。</p>
+<aside class="followup"><h3><span>面试追问</span>怎样提高并发故障复现的稳定性？</h3><p>用明确的事件或屏障控制关键顺序。例如等待 A 登记完成后才放行 B，再检查 B 是否正确等待。只靠固定休眠在不同速度的机器上可能时好时坏。</p></aside>
+</article>
+<article data-q="换了 Embedding 模型，为什么召回率突然掉了？">
+<p class="short-answer">确认索引与查询向量使用同一模型和预处理。检查维度、相似度定义、指令前缀、归一化以及重建索引是否完成。</p>
+<p>拿同一小批问题做三组比较。旧查询向量配旧索引作基线，新查询向量配重新编码后的资料测模型变化，最后在同一套新向量上比较精确搜索和近似搜索。三组结果能帮助定位问题发生在哪一层。</p>
+<aside class="followup"><h3><span>面试追问</span>全量重建期间怎么避免新旧向量混用？</h3><p>并行保留两套带版本的索引，让请求绑定到匹配的查询编码器和索引版本。新组合通过抽样验收后一起切换，回滚时也成对退回。</p></aside>
+</article>
+<article data-q="怎样从乱序日志还原一次并行请求？">
+<p class="short-answer">按 trace_id 聚合，以 span_id 和 parent_id 建立调用关系，使用各分支事件序号恢复局部顺序。跨机器时还需考虑时钟偏差。</p>
+<p>例如日志系统先收到“工具 B 完成”，随后才收到“模型请求 B”。按调用 ID 把两条拼成一对，再查看所属模型轮次与父任务。日志收集本身可能存在缓冲，先到达日志平台的事件未必先发生。</p><p>不能按日志到达顺序判定因果。模型发出调用的事件和工具返回事件要用同一个调用标识关联。</p>
+<aside class="followup"><h3><span>面试追问</span>怎么计算一个父任务自己花了多少时间？</h3><p>先把子分支在父任务区间内覆盖的时间做区间合并，再从父任务总时长扣掉并集长度。剩余时间包括调度和等待，不能直接解释成 CPU 时间。并行时逐个减会重复扣除。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://opentelemetry.io/docs/concepts/signals/traces/">OpenTelemetry · 链路追踪 ↗</a></footer>
+</article>
+<article data-q="当面试官要求做消融实验，你会删掉什么？">
+<p class="short-answer">围绕一个可验证的假设移除一个变量。固定样本、预算、模型和工具环境，比较成功率、额外费用和错误类型，并检查组件间交互。</p>
+<p>例如要判断查询改写和重排各自的贡献，可以做四组。基线两者都关，随后分别只开改写、只开重排，最后同时开启。保留相同的候选数量、问题集合和评测口径，记录正确证据在哪一步进入或离开前列。</p><p>要验证动态检索，就让固定流程和 Agent 共用同一套召回与重排。两边同时更换检索器就难以归因。</p>
+<aside class="followup"><h3><span>面试追问</span>同时开启的提升小于两项单独提升之和，说明什么？</h3><p>可能两者修复了同一批样本，也可能改写引入了让重排难区分的候选。逐题比较两个修复集合的交集和新增错误，再决定是否值得保留两个阶段。</p></aside>
+<footer class="sources"><a class="ref" rel="noopener" target="_blank" href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic · Agent 评测 ↗</a></footer>
+</article>
 </section>
 <section data-topic="Deep Research" data-icon="layers">
 <article data-q="Agent 执行成功，应该看哪个字段？"></article>
