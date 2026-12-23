@@ -130,9 +130,9 @@ button:disabled{cursor:default}
 }
 @container ted (max-width:670px){
 #ted-notes .td{grid-template-columns:minmax(0,1fr);}
-#ted-notes .td .left{position:absolute;z-index:4;inset:0 auto 0 0;width:230px;display:none}
+#ted-notes .td .left{position:fixed;z-index:4;inset:0 auto 0 0;width:230px;display:none;overflow-y:auto;overscroll-behavior:contain}
 #ted-notes .td.menu .left{display:flex}
-#ted-notes .td.menu .backdrop{display:block;position:absolute;inset:0;z-index:3;background:light-dark(#0c1b3059,#0009)}
+#ted-notes .td.menu .backdrop{display:block;position:fixed;inset:0;z-index:3;background:light-dark(#0c1b3059,#0009)}
 #ted-notes .td .mobile{display:inline-grid}
 #ted-notes .td .bar{min-height:58px;gap:5px;padding:0 11px}
 #ted-notes .td .crumb{font-size:13px;gap:4px}
@@ -208,7 +208,7 @@ button:disabled{cursor:default}
 #ted-notes .td .bodytext details{margin:8px 0}
 #ted-notes .td .bodytext pre{background:light-dark(#142a49,#0d1729)}
 #ted-notes .td .bodytext pre code{color:light-dark(#eef5ff,#e4eeff)}
-#ted-notes .td .readhead{margin:0 -6px 10px}
+#ted-notes .td .readhead{margin:0 0 5px}
 #ted-notes .td .readfoot{padding:10px 0}
 #ted-notes .td .kicker.jump:hover{text-decoration:underline}
 #ted-notes .td .readmore{margin-top:14px;font-weight:650;font-size:16px}
@@ -225,7 +225,21 @@ button:disabled{cursor:default}
 #ted-notes .td .tocbtn .qty{margin-left:auto;font-size:12px;color:var(--quiet)}
 #ted-notes .td .bodytext a{overflow-wrap:anywhere}
 #ted-notes .td .topic .tag:hover{color:var(--hue)}
-#ted-notes .td .readnav{margin:0 -6px}
+#ted-notes .td.is-reading .bar{position:sticky;top:0;z-index:2;background:var(--paper)}
+#ted-notes .td.is-reading .crumb{gap:14px}
+#ted-notes .td .crumb .return-link{display:inline-flex;align-items:center;gap:5px;flex:none;min-height:32px}
+#ted-notes .td.is-reading .crumb b{border-left:1px solid var(--line);padding-left:14px}
+#ted-notes .td .compact-index{display:inline-flex;align-items:center;position:relative;gap:5px;font-size:13px;color:var(--hue);white-space:nowrap;min-height:36px}
+#ted-notes .td .compact-index select{cursor:pointer;position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px}
+#ted-notes .td .compact-index:focus-within{outline:2px solid var(--hue);border-radius:4px}
+#ted-notes .td .chapter-body{min-width:0}
+#ted-notes .td .reading + .reading{border-top:1px solid var(--line);margin-top:10px;padding-top:20px}
+#ted-notes .td .chapter-body .reading h1{margin:5px 0 9px}
+#ted-notes .td .chapter-body .bodytext{padding-bottom:10px}
+#ted-notes .td .chapter-body .bodytext>:last-child{margin-bottom:0}
+#ted-notes .td .chapter-body .readfoot{margin-top:14px}
+#ted-notes .td .chapter-body .readfoot button:first-child{flex:none}
+#ted-notes .td .chapter-body .readfoot button:last-child{color:var(--hue);text-align:right}
 #ted-notes .td{min-height:100dvh}
 #ted-notes .td .chapter-rail{display:none}
 @container ted (min-width:671px){
@@ -271,14 +285,27 @@ button:disabled{cursor:default}
  #ted-notes .td :is(.cathead p,.index .part strong,.tocbtn .qty,.bodytext table,.bodytext pre code){font-size:var(--small)}
  #ted-notes .td .reading:is(.intro,article) h1{font-size:clamp(25px,2.05cqw,40px);text-wrap:pretty}
 }
-@container ted (min-width:1280px){
- #ted-notes .td .readgrid{grid-template-columns:minmax(0,1fr) minmax(260px,27%);gap:var(--edge)}
- #ted-notes .td .chapter-rail{display:block;align-self:start;padding-left:calc(var(--edge)*.65);border-left:1px solid var(--line)}
- #ted-notes .td .chapter-rail h2{font-size:var(--text);margin:3px 0 12px}
- #ted-notes .td .chapter-rail .tocbtn{font-size:clamp(13px,.94cqw,16px);padding:clamp(7px,1dvh,14px) 0;overflow-wrap:anywhere}
- #ted-notes .td .chapter-rail .tocbtn span:first-child{flex:none;font-size:var(--small)}
- #ted-notes .td .chapter-rail .tocbtn[aria-current=true]{color:var(--hue);font-weight:650}
- #ted-notes .td .related-reading{display:none}
+@container ted (min-width:960px){
+ #ted-notes .td .compact-index{display:none}
+ #ted-notes .td .readgrid{grid-template-columns:minmax(0,1fr) minmax(235px,27%);gap:var(--edge)}
+ #ted-notes .td .chapter-rail{
+  --rail-top:calc(var(--bar) + 16px);
+  display:block;position:sticky;top:var(--rail-top);align-self:start;
+  max-height:calc(100dvh - var(--rail-top) - 14px);
+  padding-left:calc(var(--edge)*.52);border-left:1px solid var(--line);
+  overflow-y:auto;scrollbar-width:thin;
+ }
+ #ted-notes .td .chapter-rail h2{position:sticky;top:0;z-index:1;background:var(--paper);font-size:var(--text);padding:3px 9px 10px}
+ #ted-notes .td .chapter-rail .tocbtn{font-size:clamp(13px,.94cqw,16px);padding:clamp(7px,1dvh,14px) 9px;overflow-wrap:anywhere;border-radius:6px}
+ #ted-notes .td .chapter-rail .tocbtn span:first-child{flex:none;font-size:var(--small);min-width:1.5em}
+ #ted-notes .td .chapter-rail .tocbtn[aria-current=location]{background:var(--tint);box-shadow:inset 3px 0 var(--hue);color:var(--hue);font-weight:650}
+ #ted-notes .td .chapter-rail .tocbtn:hover:not([aria-current=location]){color:var(--hue);background:var(--paper2)}
+}
+@container ted (960px <= width < 1100px){
+ #ted-notes .td.is-reading{--edge:18px;--sb:202px}
+ #ted-notes .td.is-reading .left{padding-inline:9px}
+ #ted-notes .td .readgrid{grid-template-columns:minmax(0,1fr) 216px}
+ #ted-notes .td .chapter-rail .tocbtn{padding:7px 5px;gap:5px}
 }
 @container ted (min-width:1600px){
  #ted-notes .td .hero h1 br{display:none}
@@ -294,7 +321,13 @@ button:disabled{cursor:default}
 @container ted (max-width:670px){
 #ted-notes .td .canvas{padding:13px 14px 10px}
 #ted-notes .td .bar{padding-inline:11px;min-height:52px}
-#ted-notes .td.menu{min-height:700px}
+#ted-notes .td.menu .left>*{flex-shrink:0}
+#ted-notes .td.is-reading .crumb{gap:4px}
+#ted-notes .td.is-reading .crumb b{display:none}
+#ted-notes .td.is-reading .crumb .return-link{display:none}
+#ted-notes .td.is-reading .crumb .compact-index{display:inline-flex;gap:2px;min-height:44px}
+#ted-notes .td .reading + .reading{padding-top:12px}
+#ted-notes .td .chapter-body .readfoot{font-size:12px}
 #ted-notes .td .hero .dek{max-width:64%}
 }
 @container ted (max-width:475px){
@@ -323,5 +356,5 @@ button:disabled{cursor:default}
 #ted-notes .td :is(.nv,.groupname,.ico,.trans,.tocbtn,.openq,.go){min-height:44px}
 #ted-notes .td .ico{min-width:44px}
 #ted-notes .td .find input{font-size:16px}
-#ted-notes .td.menu{min-height:890px}
+#ted-notes .td.is-reading .chapter-rail .tocbtn{min-height:44px}
 }

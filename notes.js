@@ -43,10 +43,13 @@ function groupId(c){return topics.findIndex(x=>x[2].includes(c))}
 function nameOf(cat){return ({home:'博客首页',all:'面试指南',star:'我的收藏'})[cat]||topics[cat]?.[1]||chapters[Number(cat.slice(1))]}
 const storageKey='ted0924.tech-blog.v1';
 const knownCategories=new Set(['home','star','all',...topics.map((_,i)=>String(i)),...chapters.map((_,i)=>unit(i))]);
+function questionUrl(id){
+ if(id===180)return '#/deep-research';
+ if(id===181)return '#/deep-research/summary';
+ return '#/question/'+(id+1);
+}
 function locationKey(){
- if(s.open===180)return '#/deep-research';
- if(s.open===181)return '#/deep-research/summary';
- if(s.open!==null)return '#/question/'+(s.open+1);
+ if(s.open!==null)return questionUrl(s.open);
  if(s.q)return '#/search';
  const base=s.cat==='home'?'home':s.cat==='all'?'guide':s.cat==='star'?'favorites':s.cat.startsWith('c')?'chapter/'+(Number(s.cat.slice(1))+1):'category/'+(Number(s.cat)+1);
  return '#/'+base+(s.page?'/page/'+(s.page+1):'');
@@ -55,8 +58,10 @@ function setTitle(){
  const title=s.open!==null?items[s.open].title:s.q?'搜索':s.cat==='home'?'Agent 开发面试指南':nameOf(s.cat);
  document.title=title+' · Ted’s Notes';
 }
-function keep(replace=false){
+function savePreferences(){
  try{localStorage.setItem(storageKey,JSON.stringify({stars:s.stars,closed:s.closed,mode:s.mode}))}catch{}
+}
+function keep(replace=false){
  const hash=locationKey();
  const method=replace||hash===location.hash?'replaceState':'pushState';
  history[method]({cat:s.cat,page:s.page,q:s.q,open:s.open},'',hash);
@@ -82,11 +87,11 @@ function loadRoute(){
  Object.assign(s,{cat,page,open,q});
  find.value=q;
  p.classList.remove('menu');
- paint();
+ showRoute();
  setTitle();
 }
 function navHTML(){
- const active=s.cat.startsWith('c')?String(groupId(+s.cat.slice(1))):s.cat;
+ const active=s.open!==null?String(groupId(items[s.open].c)):s.cat.startsWith('c')?String(groupId(+s.cat.slice(1))):s.cat;
  const entry=(id,icon,title,count)=>'<button class="nv" data-cat="'+id+'" aria-current="'+(active===String(id)&&!s.q)+'">'+ic(icon)+'<span>'+title+'</span>'+(count!=null?'<span class="meta-num">'+count+'</span>':'')+'</button>';
  let html=entry('home','home','博客首页')+entry('all','book','面试指南',all.length)+entry('star','mark','我的收藏',s.stars.length);
  groups.forEach(([title,keys],i)=>{
@@ -98,26 +103,87 @@ function navHTML(){
 }
 const mark=i=>'<button class="ico '+(s.stars.includes(i)?'saved':'')+'" aria-pressed="'+s.stars.includes(i)+'" data-star="'+i+'" aria-label="'+(s.stars.includes(i)?'取消收藏':'收藏')+items[i].title+'">'+ic('mark')+'</button>';
 const row=(id,n,withTag=true)=>'<div class="topic"><button class="openq" data-go="'+id+'"><span class="num">'+pad(n)+'</span><span>'+items[id].title+'</span></button>'+(withTag?'<button class="tag" data-cat="'+unit(items[id].c)+'">'+tag[items[id].c]+'</button>':'')+mark(id)+'</div>';
-const back='<button class="trans" data-back>'+ic('back')+'返回目录</button>';
+const bar=p.querySelector('.bar');
+let reader=null;
+const chapterOrder=topics.flatMap(topic=>topic[2]);
+const questionNumber=i=>i===180?'开篇':i===181?'小结':pad(i%10+1);
+function readSection(i){
+ const item=items[i];
+ const label=i<180?'第 '+questionNumber(i)+' 题':questionNumber(i);
+ const action=i<180?mark(i):'<span class="date">Ted0924 · 2026.12.23</span>';
+ return '<article class="reading '+(i===180?'intro':'')+'" data-question="'+i+'" aria-labelledby="heading-'+i+'">'+
+   '<div class="readhead"><button class="kicker jump" data-cat="'+unit(item.c)+'">'+chapters[item.c]+'　/　'+label+'</button>'+action+'</div>'+
+   '<h1 id="heading-'+i+'">'+item.title+'</h1><div class="bodytext">'+item.content+'</div></article>';
+}
 function read(id){
- const a=items[id],c=a.c,deepPage=c===17;
- const order=deepPage?[180,...series(c),181]:series(c);
- const pos=order.indexOf(id),label=id===180?'开篇':id===181?'小结':'第 '+(id%10+1)+' 题';
- const prev='<button class="trans" '+(pos?'data-go="'+order[pos-1]+'"':'disabled')+'>'+ic('back')+'上一节</button>';
- const next=pos<order.length-1?'<button class="trans" data-go="'+order[pos+1]+'">下一节'+ic('next')+'</button>':'<button class="trans" data-cat="all">全部专题'+ic('next')+'</button>';
- const details='<div class="readfoot readnav">'+prev+'<button class="trans" data-cat="'+unit(c)+'">本篇目录</button>'+next+'</div>';
- const other=series(c).filter(i=>i!==id);
- const extra=deepPage?'':'<h2 class="readmore">同专题阅读</h2>'+[...other.filter(i=>i>id),...other.filter(i=>i<id)].slice(0,5).map(i=>row(i,i%10+1,false)).join('');
- const links=order.map(i=>{
-  const number=i===180?'开篇':i===181?'小结':pad(i%10+1);
-  return '<button class="tocbtn" data-go="'+i+'" aria-current="'+(i===id)+'"><span>'+number+'</span><span>'+items[i].title+'</span></button>';
- }).join('');
+ const c=items[id].c,order=c===17?[180,...series(c),181]:series(c);
+ const next=chapterOrder[chapterOrder.indexOf(c)+1];
+ const tail=next===undefined?'<button class="trans" data-cat="all">全部专题'+ic('next')+'</button>':
+  '<button class="trans" data-chapter="'+next+'">下一篇 · '+chapters[next]+ic('next')+'</button>';
+ const footer='<div class="readfoot"><button class="trans" data-jump="'+order[0]+'">回到篇首</button>'+tail+'</div>';
+ const links=order.map(i=>'<a class="tocbtn" data-jump="'+i+'" href="'+questionUrl(i)+'"><span>'+questionNumber(i)+'</span><span>'+items[i].title+'</span></a>').join('');
  const rail='<nav class="chapter-rail" aria-label="本篇目录"><h2>本篇目录</h2>'+links+'</nav>';
- canvas.innerHTML='<div class="readgrid"><article class="reading '+(id===180?'intro':'')+'"><div class="readhead">'+back+(id<180?mark(id):'<span class="date">Ted0924 · 2026.12.23</span>')+'</div><button class="kicker jump" data-cat="'+unit(c)+'">'+chapters[c]+'　/　'+label+'</button><h1>'+a.title+'</h1><div class="bodytext">'+a.content+'</div>'+details+'<div class="related-reading">'+extra+'</div></article>'+rail+'</div>';
- if(id===180){
-  const logs=canvas.querySelectorAll('pre code');
+ const options=order.map(i=>'<option value="'+i+'">'+questionNumber(i)+' · '+items[i].title+'</option>').join('');
+ crumb.innerHTML='<button class="return-link" data-back aria-label="返回目录">'+ic('back')+'<span>返回目录</span></button><b>'+chapters[c]+'</b>'+
+  '<label class="compact-index"><span></span>'+ic('down')+'<select aria-label="本篇目录">'+options+'</select></label>';
+ canvas.innerHTML='<div class="readgrid"><div class="chapter-body">'+order.map(readSection).join('')+footer+'</div>'+rail+'</div>';
+ if(c===17){
+  const logs=canvas.querySelectorAll('.intro pre code');
   logs[1].innerHTML='<span class="widecode">'+logs[1].innerHTML+'</span><span class="smallcode">task.state / metadata.runtimeStatus<br>Worker A   completed   completed<br>Worker B   completed   failed</span>';
  }
+ reader={c,order,sections:[...canvas.querySelectorAll('[data-question]')],
+  rail:canvas.querySelector('.chapter-rail'),links:[...canvas.querySelectorAll('.chapter-rail a')],
+  picker:crumb.querySelector('select'),caption:crumb.querySelector('.compact-index span')};
+ reader.picker.addEventListener('change',()=>jumpTo(Number(reader.picker.value)));
+}
+function highlight(id){
+ const {links,order,rail,picker,caption}=reader;
+ const active=links[order.indexOf(id)];
+ for(const link of links)link.setAttribute('aria-current',link===active?'location':'false');
+ picker.value=String(id);
+ caption.textContent='目录 · '+questionNumber(id);
+ // Reveal the active link in a short sidebar without scrolling the document.
+ if(rail.clientHeight){
+  const top=active.offsetTop-rail.querySelector('h2').offsetHeight;
+  const bottom=active.offsetTop+active.offsetHeight;
+  if(top<rail.scrollTop)rail.scrollTop=top;
+  else if(bottom>rail.scrollTop+rail.clientHeight)rail.scrollTop=bottom-rail.clientHeight;
+ }
+}
+function jumpTo(id,fromHistory=false){
+ if(!reader||!reader.order.includes(id))return;
+ s.open=id;
+ const pos=reader.order.indexOf(id);
+ const target=reader.sections[pos];
+ const y=pos===0?0:window.scrollY+target.getBoundingClientRect().top-bar.offsetHeight-12;
+ window.scrollTo(0,y);
+ // Several short final sections can share the last available scroll position.
+ reader.pinnedY=window.scrollY;
+ highlight(id);
+ if(!fromHistory)keep();
+}
+let frame=0;
+function syncScroll(){
+ frame=0;
+ if(!reader||window.scrollY===reader.pinnedY)return;
+ reader.pinnedY=null;
+ const bottom=window.scrollY+window.innerHeight>=document.documentElement.scrollHeight-2;
+ const threshold=bar.offsetHeight+Math.min(100,window.innerHeight*.13);
+ let idx=reader.order.length-1;
+ if(!bottom)while(idx>0&&reader.sections[idx].getBoundingClientRect().top>threshold)idx--;
+ const current=reader.order[idx];
+ if(current===s.open)return;
+ s.open=current;
+ highlight(current);
+ keep(true);
+}
+function onScroll(){
+ if(reader&&!frame)frame=requestAnimationFrame(syncScroll);
+}
+function showRoute(){
+ if(s.open===null||reader?.c!==items[s.open].c)paint();
+ if(s.open!==null)jumpTo(s.open,true);
+ else window.scrollTo(0,0);
 }
 const norm=x=>x.toLowerCase().replace(/[\s_-]+/g,'');
 const head=(title,desc)=>'<div class="cathead"><div class="kicker">Ted’s Notes</div><h2>'+title+'</h2><p>'+desc+'</p></div>';
@@ -149,6 +215,8 @@ function showList(){
  if(home)canvas.querySelector('.hero').append(root.querySelector('#ted-illustration').content.cloneNode(true));
 }
 function paint(){
+ reader=null;
+ p.classList.toggle('is-reading',s.open!==null);
  p.style.colorScheme=s.mode;
  nav.innerHTML=navHTML();
  theme.innerHTML=ic(s.mode==='dark'?'sun':'moon');theme.setAttribute('aria-label',s.mode==='dark'?'切换浅色':'切换深色');
@@ -157,22 +225,39 @@ function paint(){
  if(s.open!==null)read(s.open);else showList();
  p.querySelectorAll('button,a,summary').forEach(el=>el.classList.add('cursor-interaction'));
 }
-find.addEventListener('input',()=>{s.q=find.value.trim();s.page=0;s.open=null;paint();keep(true)});
+find.addEventListener('input',()=>{s.q=find.value.trim();s.page=0;s.open=null;showRoute();keep(true)});
 p.addEventListener('click',e=>{
+ const jump=e.target.closest('[data-jump]');
+ if(jump){
+  if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+  e.preventDefault();jumpTo(Number(jump.dataset.jump));return;
+ }
  const b=e.target.closest('button');if(!b||b.disabled)return;
  const d=b.dataset;
  if('menu' in d){p.classList.toggle('menu');return}
- if('group' in d){const i=+d.group;s.closed=s.closed.includes(i)?s.closed.filter(v=>i!==v):[...s.closed,i];paint();keep();return}
- if('theme'in d)s.mode=s.mode==='dark'?'light':'dark';
- if('star'in d){const id=+d.star;s.stars=s.stars.includes(id)?s.stars.filter(v=>v!==id):[id,...s.stars]}
+ if('group' in d){const i=+d.group;s.closed=s.closed.includes(i)?s.closed.filter(v=>i!==v):[...s.closed,i];nav.innerHTML=navHTML();savePreferences();return}
+ if('theme'in d){
+  s.mode=s.mode==='dark'?'light':'dark';
+  p.style.colorScheme=s.mode;
+  theme.innerHTML=ic(s.mode==='dark'?'sun':'moon');
+  theme.setAttribute('aria-label',s.mode==='dark'?'切换浅色':'切换深色');
+  savePreferences();return;
+ }
+ if('star'in d){
+  const id=+d.star;s.stars=s.stars.includes(id)?s.stars.filter(v=>v!==id):[id,...s.stars];
+  savePreferences();
+  if(reader){nav.innerHTML=navHTML();b.outerHTML=mark(id)}
+  else {paint();keep(true)}
+  return;
+ }
+ if('chapter' in d){const c=+d.chapter;s.cat=unit(c);s.q='';find.value='';s.page=0;s.open=c===17?180:c*10}
  if('cat'in d){s.cat=d.cat;s.page=0;s.q='';find.value='';s.open=null}
  if('page'in d)s.page+=+d.page;
  if('go'in d)s.open=+d.go;
  if('back'in d){if(s.open!==null&&s.cat==='home'&&!s.q&&!picks.includes(s.open))s.cat=unit(items[s.open].c);s.open=null;}
  p.classList.remove('menu');
- paint();
+ showRoute();
  keep();
- if('cat' in d||'go' in d||'back' in d||'page' in d)window.scrollTo(0,0);
 });
 document.addEventListener('keydown',e=>{if(e.key==='/'&&e.target!==find){e.preventDefault();find.focus()}if(e.key==='Escape')p.classList.remove('menu')});
 try{
@@ -181,6 +266,9 @@ try{
  if(Array.isArray(v.closed))s.closed=v.closed.filter(i=>i===0||i===1);
  if(v.mode==='dark')s.mode='dark';
 }catch{}
+history.scrollRestoration='manual';
+window.addEventListener('scroll',onScroll,{passive:true});
+window.addEventListener('resize',()=>{if(reader){reader.pinnedY=null;onScroll();highlight(s.open)}});
 window.addEventListener('popstate',loadRoute);
 loadRoute();
 keep(true);
