@@ -1,0 +1,263 @@
+html{background:#f1f5fc;scrollbar-gutter:stable}
+body{margin:0;padding:clamp(12px,2vw,28px);-webkit-text-size-adjust:100%}
+html:has(.td[style*="dark"]){background:#0d1524}
+*,*::before,*::after{box-sizing:border-box}
+button,a,summary{cursor:pointer}
+button:disabled{cursor:default}
+#ted-notes{container:ted / inline-size;max-width:1152px;margin:0 auto}
+@media(max-width:700px){
+ body{padding:0}
+ html{scrollbar-gutter:auto}
+ #ted-notes .td.td{border:0;border-radius:0;min-height:100dvh;align-content:start}
+}
+#ted-notes .td{--paper:light-dark(#fff,#141b21);--paper2:light-dark(#f7f8fa,#191f26);--line:light-dark(#e7eaef,#2c353e);--ink:light-dark(#192736,#e4ecf4);--sub:light-dark(#536172,#b2bfce);--quiet:light-dark(#68778a,#9daec0);--hue:light-dark(#225fca,#91baff);--tint:color-mix(in srgb,var(--hue) 10%,var(--paper));--fill:light-dark(#2464d9,#3166ca);--btnink:light-dark(#fff,#f6f9ff);font:14px/1.58 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:0;color:var(--ink);background:var(--paper);display:grid;grid-template-columns:var(--sb,218px) minmax(0,1fr);min-height:712px;position:relative;isolation:isolate;border:1px solid var(--line);border-radius:14px;overflow:clip;text-align:left}
+#ted-notes .td *{box-sizing:border-box}
+#ted-notes .td [hidden]{display:none!important}
+#ted-notes .td :is(p,h1,h2,h3,ul,ol,pre,blockquote){margin:0}
+#ted-notes .td :is(button,a,input){font:inherit;letter-spacing:inherit;color:inherit;line-height:inherit;margin:0;box-shadow:none}
+#ted-notes .td button{border:0;padding:0;background:none;text-align:left;border-radius:0;min-width:0}
+#ted-notes .td a{text-decoration:none}
+#ted-notes .td :focus-visible{outline:2px solid var(--hue);outline-offset:-1px}
+#ted-notes .td svg{display:block;flex:none}
+#ted-notes .td .sym{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+#ted-notes .td .left{background:var(--paper2);border-right:1px solid var(--line);padding:0 14px 16px;display:flex;flex-direction:column;min-width:0}
+#ted-notes .td .logo{display:flex;align-items:center;gap:10px;height:73px;padding-left:9px;font-size:20px;font-weight:740;letter-spacing:-.75px;white-space:nowrap}
+#ted-notes .td .logo svg{width:30px;height:33px}
+#ted-notes .td .links{margin-top:14px}
+#ted-notes .td .nv{display:flex;align-items:center;gap:11px;width:100%;padding:8px 11px;min-height:38px;border-radius:7px;color:var(--sub);font-size:13.5px;margin:2px 0}
+#ted-notes .td .nv:hover,#ted-notes .td .ico:hover,#ted-notes .td .trans:hover{background:var(--line);color:var(--ink)}
+#ted-notes .td .nv[aria-current=true]{background:var(--tint);color:var(--hue);font-weight:650;box-shadow:inset 3px 0 0 var(--hue)}
+#ted-notes .td .groupname{display:flex;align-items:center;justify-content:space-between;width:100%;font-size:11px;color:var(--quiet);letter-spacing:1px;font-weight:600;padding:0 11px;margin:22px 0 7px;height:20px}
+#ted-notes .td .groupname .sym{width:13px}
+#ted-notes .td .groupname[aria-expanded=false] .sym{transform:rotate(-90deg)}
+#ted-notes .td .meta-num{font:11px/1.4 ui-monospace,Consolas,monospace;margin-left:auto;color:var(--quiet)}
+#ted-notes .td .who{display:flex;align-items:center;gap:10px;margin:20px 6px 0;padding:16px 2px 0;border-top:1px solid var(--line);line-height:1.35;font-size:13px}
+#ted-notes .td .who small{display:block;color:var(--quiet);font-size:11px;margin-top:2px}
+#ted-notes .td .who .sym{margin-left:auto;color:var(--quiet)}
+#ted-notes .td .avatar{width:32px;height:32px;display:grid;place-items:center;background:var(--tint);color:var(--hue);font:700 14px/1.3 Georgia;border-radius:50%}
+#ted-notes .td .work{min-width:0}
+#ted-notes .td .bar{display:flex;align-items:center;gap:9px;padding:0 clamp(18px,3.2cqw,40px);min-height:70px;border-bottom:1px solid var(--line)}
+#ted-notes .td .crumb{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--sub);flex:1;min-width:0}
+#ted-notes .td .crumb b{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+#ted-notes .td .crumb .sym{width:14px;color:var(--quiet)}
+#ted-notes .td .ico{display:inline-grid;place-items:center;border-radius:7px;width:32px;height:32px;color:var(--sub);flex:none}
+#ted-notes .td .ico .sym{width:18px;height:18px}
+#ted-notes .td .split{height:17px;width:1px;background:var(--line);margin:0 3px}
+#ted-notes .td .find{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:8px;padding:0 9px;height:34px;width:190px;color:var(--quiet);background:var(--paper2)}
+#ted-notes .td .find input{width:100%;background:none;border:0;min-width:0;border-radius:0;padding:0;font-size:12px;color:var(--ink)}
+#ted-notes .td .find:focus-within{border-color:var(--hue)}
+#ted-notes .td input::placeholder{color:var(--quiet)}
+#ted-notes .td .key{font:11px ui-monospace,monospace;padding:1px 5px;border:1px solid var(--line);border-radius:4px;background:var(--paper)}
+#ted-notes .td .canvas{padding:26px clamp(18px,3.2cqw,40px) 23px}
+#ted-notes .td .hero{position:relative;isolation:isolate;background:color-mix(in srgb,var(--hue) 7%,var(--paper));padding:27px 28px 26px;border-radius:var(--r,15px);overflow:hidden;border:1px solid color-mix(in srgb,var(--hue) 12%,var(--paper));min-height:235px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center}
+#ted-notes .td .hero:before{content:"";position:absolute;inset:0;z-index:-2;background:radial-gradient(color-mix(in srgb,var(--hue) 22%,transparent) .75px,transparent 1px) 0 0/14px 14px;mask-image:linear-gradient(95deg,transparent 32%,black 98%)}
+#ted-notes .td .kicker{display:flex;align-items:center;gap:8px;color:var(--hue);font-size:12px;font-weight:630;letter-spacing:.6px}
+#ted-notes .td .kicker:before{content:"";width:19px;height:2px;background:var(--hue)}
+#ted-notes .td .hero h1{font-size:clamp(22px,2.92cqw,32px);line-height:1.32;letter-spacing:-.7px;font-weight:730;margin:12px 0 9px}
+#ted-notes .td .hero .dek{color:var(--sub);font-size:13px;max-width:64%;text-wrap:pretty}
+#ted-notes .td .action{display:flex;align-items:center;gap:16px;margin-top:19px}
+#ted-notes .td .go{display:flex;align-items:center;gap:12px;padding:8px 15px;background:var(--fill);color:var(--btnink);border-radius:7px;font-size:13px;font-weight:600}
+#ted-notes .td .go:hover{filter:brightness(1.12)}
+#ted-notes .td .art{position:absolute;z-index:-1;right:2%;width:36%;height:auto;max-height:97%}
+#ted-notes .td .date{font-size:12px;color:var(--quiet);display:flex;align-items:center;gap:8px}
+#ted-notes .td .titleline{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:23px 0 7px}
+#ted-notes .td .titleline h2{font-size:18px;font-weight:680;letter-spacing:-.3px;display:flex;align-items:center;gap:9px}
+#ted-notes .td .titleline h2 small{font-weight:400;color:var(--quiet);font-size:12px}
+#ted-notes .td .pager{display:flex;align-items:center;gap:5px;color:var(--quiet);font:12px ui-monospace,monospace}
+#ted-notes .td .pager button{border:1px solid var(--line);height:26px;width:26px}
+#ted-notes .td button:disabled{opacity:.4;cursor:default}
+#ted-notes .td .topic{display:flex;align-items:center;border-bottom:1px solid var(--line);min-height:53px;gap:11px}
+#ted-notes .td .topic button.openq{display:flex;align-items:center;flex:1;gap:14px;padding:12px 0;font-size:14px;font-weight:510}
+#ted-notes .td .topic button.openq:hover,#ted-notes .td .ico.saved,#ted-notes .td .crumb button:hover,#ted-notes .td .tocbtn:hover,#ted-notes .td .who:hover{color:var(--hue)}
+#ted-notes .td .saved .sym{fill:var(--tint)}
+#ted-notes .td .num{font:12px ui-monospace,Consolas,monospace;color:var(--hue);align-self:flex-start;padding-top:4px}
+#ted-notes .td .topic .tag{color:var(--quiet);font-size:12px;white-space:nowrap}
+#ted-notes .td .topic .ico .sym{width:16px}
+#ted-notes .td .endrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:14px;font-size:12px;color:var(--quiet)}
+#ted-notes .td .trans{display:flex;align-items:center;gap:6px;border-radius:6px;padding:6px 9px;color:var(--sub);font-size:13px}
+#ted-notes .td .endrow .trans{color:var(--hue)}
+#ted-notes .td .cathead{padding:6px 0 16px;border-bottom:1px solid var(--line)}
+#ted-notes .td .cathead h2{font-size:26px;margin:6px 0}
+#ted-notes .td .cathead p,#ted-notes .td .empty{color:var(--sub);font-size:14px}
+#ted-notes .td .empty{padding:28px 0}
+#ted-notes .td .reading{min-width:0;overflow-wrap:anywhere;container:copy / inline-size}
+#ted-notes .td .smallcode{display:none}
+@container copy (max-width:420px){
+#ted-notes .td .smallcode{display:inline;font-size:11px}
+#ted-notes .td .widecode{display:none}
+}
+#ted-notes .td .reading h1{font-size:clamp(22px,2.9cqw,30px);line-height:1.4;font-weight:720;letter-spacing:-.6px;margin:13px 0}
+#ted-notes .td .bodytext{padding:19px 0 12px;font-size:var(--size,15px);line-height:1.92;color:var(--ink)}
+#ted-notes .td .bodytext :is(p,ul,ol,pre,blockquote,table,h3){margin:0 0 1em}
+#ted-notes .td .bodytext :is(ul,ol){padding-left:1.4em}
+#ted-notes .td .bodytext h3{font-size:1.13em}
+#ted-notes .td .bodytext a{color:var(--hue);text-decoration:underline;text-underline-offset:3px}
+#ted-notes .td .bodytext blockquote{background:var(--tint);border-left:3px solid var(--hue);padding:12px 17px}
+#ted-notes .td .bodytext blockquote p{margin:0}
+#ted-notes .td .bodytext code{font: .88em/1.63 Consolas,monospace;color:var(--hue);padding:2px 4px;background:var(--tint);border-radius:4px}
+#ted-notes .td .bodytext pre{padding:14px 18px;background:light-dark(#172936,#0b141e);border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.58}
+#ted-notes .td .bodytext pre code{background:transparent;color:light-dark(#deeaff,#deeaff);padding:0;font-size:12.5px;white-space:pre-wrap}
+#ted-notes .td .bodytext table{width:100%;table-layout:fixed;font-size:12px;line-height:1.5;border-collapse:collapse}
+#ted-notes .td .bodytext :is(td,th){padding:6px 4px;border:1px solid var(--line)}
+#ted-notes .td .bodytext th{background:var(--paper2)}
+#ted-notes .td .readhead{display:flex;align-items:center;gap:10px;justify-content:space-between}
+#ted-notes .td .readgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:27px}
+#ted-notes .td .contents{border-left:1px solid var(--line);padding-left:14px;align-self:start;min-width:0}
+#ted-notes .td .readfoot{display:flex;justify-content:space-between;gap:5px;border-top:1px solid var(--line);padding-top:15px}
+#ted-notes .td .tocbtn{display:flex;gap:9px;width:100%;padding:7px 0;color:var(--sub);font-size:13px;line-height:1.53}
+#ted-notes .td .tocbtn[aria-current=true]{font-weight:650;color:var(--hue)}
+#ted-notes .td .tocbtn span:first-child{font:11px monospace;padding-top:3px}
+#ted-notes .td .caps{font-weight:650;font-size:12px;color:var(--quiet);margin-bottom:9px}
+#ted-notes .td .backdrop,#ted-notes .td .mobile{display:none}
+#ted-notes .td{min-height:740px}
+#ted-notes .td .reading.intro h1{font-size:clamp(20px,2.48cqw,26px);margin-bottom:0;text-wrap:balance}
+#ted-notes .td .intro .bodytext{line-height:1.75;padding:12px 0 8px}
+#ted-notes .td .intro .bodytext :is(p,pre){margin-bottom:10px}
+#ted-notes .td .intro .bodytext pre{padding:9px 13px;line-height:1.35}
+#ted-notes .td .intro summary{color:var(--hue);font-size:13px;padding:4px 0}
+#ted-notes .td .intro summary:hover{text-decoration:underline}
+#ted-notes .td .intro .bodytext details p{font-size:14px}
+#ted-notes .td .bodytext hr{display:none}
+#ted-notes .td .fulltoc{margin-top:19px;border-top:1px solid var(--line);padding-top:10px}
+#ted-notes .td .fulltoc .tocbtn{font-size:14px;line-height:1.75}
+#ted-notes .td .fulltoc .tocbtn span:first-child{padding-top:6px}
+@container ted (max-width:870px){
+#ted-notes .td{grid-template-columns:185px minmax(0,1fr)}
+#ted-notes .td .left{padding-inline:10px}
+#ted-notes .td .logo{font-size:18px}
+#ted-notes .td .hero{padding:20px;min-height:211px}
+#ted-notes .td .hero .dek{max-width:60%;font-size:12px}
+#ted-notes .td .art{width:35%;right:1%}
+#ted-notes .td .find{width:155px}
+#ted-notes .td .topic .tag{display:none}
+#ted-notes .td .contents{display:none}
+#ted-notes .td .nv{padding-inline:8px;gap:7px;font-size:13px}
+#ted-notes .td .topic button.openq{font-size:13px;gap:9px}
+}
+@container ted (max-width:670px){
+#ted-notes .td{grid-template-columns:minmax(0,1fr);min-height:724px}
+#ted-notes .td .left{position:absolute;z-index:4;inset:0 auto 0 0;width:230px;display:none}
+#ted-notes .td.menu .left{display:flex}
+#ted-notes .td.menu .backdrop{display:block;position:absolute;inset:0;z-index:3;background:light-dark(#0c1b3059,#0009)}
+#ted-notes .td .mobile{display:inline-grid}
+#ted-notes .td .bar{min-height:58px;gap:5px;padding:0 11px}
+#ted-notes .td .crumb{font-size:13px;gap:4px}
+#ted-notes .td .crumb>*:not(b){display:none}
+#ted-notes .td .find{width:134px;height:32px}
+#ted-notes .td .split,#ted-notes .td .key{display:none}
+#ted-notes .td .canvas{padding-top:17px}
+#ted-notes .td .topic{gap:4px}
+#ted-notes .td .endrow{flex-wrap:wrap}
+}
+@container ted (max-width:475px){
+#ted-notes .td .art{width:82px;top:5px;right:3px}
+#ted-notes .td .hero h1{font-size:20px;max-width:79%;margin-top:16px}
+#ted-notes .td .hero .dek{max-width:none}
+#ted-notes .td .hero{padding:16px}
+#ted-notes .td .action{gap:9px}
+#ted-notes .td .find{width:109px}
+#ted-notes .td .githubhead{display:none}
+#ted-notes .td .readfoot .trans{padding-inline:4px;font-size:12px}
+#ted-notes .td .topic button.openq{font-size:14px}
+#ted-notes .td .canvas{padding-inline:13px}
+}
+@container ted (max-width:380px){
+#ted-notes .td{min-height:812px}
+#ted-notes .td .intro .bodytext{font-size:14px;line-height:1.65}
+#ted-notes .td .bodytext :is(p,li) code{padding-inline:0;word-break:break-all}
+#ted-notes .td .crumb b{font-size:12px}
+#ted-notes .td .find{width:99px}
+#ted-notes .td .reading.intro h1{text-wrap:pretty;font-size:18px}
+#ted-notes .td .hero h1{max-width:100%;font-size:19px}
+#ted-notes .td .art{width:54px;top:2px;right:2px}
+#ted-notes .td .hero .kicker{font-size:11px;letter-spacing:0}
+#ted-notes .td .intro .bodytext pre{padding:9px 7px}
+#ted-notes .td .intro .bodytext pre code{font-size:11px}
+#ted-notes .td .date{font-size:11px}
+}
+
+#ted-notes .td{min-height:0;--hue:light-dark(#225fca,#91baff);--fill:light-dark(#2464d9,#3166ca);--paper2:light-dark(#f7f9fd,#161e2d);--tint:color-mix(in srgb,var(--hue) 10%,var(--paper));--line:light-dark(#e1e8f3,#2a384c);--ink:light-dark(#152946,#e7efff);--sub:light-dark(#465b78,#bdcce4);--quiet:light-dark(#5e7290,#a8bbd7)}
+#ted-notes .td .links{margin-top:5px}
+#ted-notes .td .logo{height:62px}
+#ted-notes .td .nv{min-height:35px;padding-block:6px;margin-block:1px}
+#ted-notes .td .groupname{margin:15px 0 5px}
+#ted-notes .td .who{padding-top:12px;margin-top:15px}
+#ted-notes .td .bar{min-height:59px;padding-inline:clamp(17px,2.5cqw,30px)}
+#ted-notes .td .canvas{padding:18px clamp(17px,2.5cqw,30px) 14px}
+#ted-notes .td .hero{padding:var(--hero-pad,19px) 24px;min-height:198px}
+#ted-notes .td .hero h1{margin:8px 0 6px;line-height:1.28}
+#ted-notes .td .hero .dek{max-width:62%}
+#ted-notes .td .hero .action{margin-top:13px}
+#ted-notes .td .hero .art{right:3%;width:35%;max-height:96%}
+#ted-notes .td .titleline{margin:16px 0 4px}
+#ted-notes .td .topic{min-height:var(--rows,45px)}
+#ted-notes .td .topic button.openq{padding-block:8px;overflow-wrap:anywhere}
+#ted-notes .td .num{flex:none;white-space:nowrap}
+#ted-notes .td .topic button.openq span:last-child{min-width:0}
+#ted-notes .td .titleline h2{flex-wrap:wrap}
+#ted-notes .td .titleline .pager{flex:none;white-space:nowrap}
+#ted-notes .td .endrow{padding-top:9px}
+#ted-notes .td .bodytext{padding:9px 0 10px;line-height:1.8}
+#ted-notes .td .bodytext .lead{display:none}
+#ted-notes .td .bodytext p{margin-bottom:.85em}
+#ted-notes .td .bodytext :is(.ref,summary){font-size:13px;color:var(--hue)}
+#ted-notes .td .bodytext details{margin:8px 0}
+#ted-notes .td .bodytext pre{background:light-dark(#142a49,#0d1729)}
+#ted-notes .td .bodytext pre code{color:light-dark(#eef5ff,#e4eeff)}
+#ted-notes .td .readhead{margin:0 -6px 10px}
+#ted-notes .td .readfoot{padding:10px 0}
+#ted-notes .td .kicker.jump:hover{text-decoration:underline}
+#ted-notes .td .readmore{margin-top:14px;font-weight:650;font-size:16px}
+#ted-notes .td .cathead h2{font-size:24px}
+#ted-notes .td .cathead p{font-size:13px}
+#ted-notes .td .part{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 0 8px;font-size:12px;color:var(--quiet)}
+#ted-notes .td .part strong{color:var(--ink);font-size:15px}
+#ted-notes .td .index{columns:2;column-gap:28px}
+#ted-notes .td .unit{break-inside:avoid}
+#ted-notes .td .index .tocbtn{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);font-size:14px;padding:10px 1px}
+#ted-notes .td .index .tocbtn .sym{color:var(--quiet);width:14px}
+#ted-notes .td .index .part{padding-top:19px}
+#ted-notes .td .index .part strong{font-size:13px;color:var(--hue)}
+#ted-notes .td .tocbtn .qty{margin-left:auto;font-size:12px;color:var(--quiet)}
+#ted-notes .td .bodytext a{overflow-wrap:anywhere}
+#ted-notes .td .topic .tag:hover{color:var(--hue)}
+#ted-notes .td .readnav{margin:0 -6px}
+@container ted (max-width:870px){
+#ted-notes .td .hero{padding:17px 18px}
+#ted-notes .td .hero .art{right:1.5%;width:36%}
+#ted-notes .td .index{column-gap:18px}
+}
+@container ted (max-width:670px){
+#ted-notes .td .canvas{padding:13px 14px 10px}
+#ted-notes .td .bar{padding-inline:11px;min-height:52px}
+#ted-notes .td.menu{min-height:700px}
+#ted-notes .td .hero .dek{max-width:64%}
+}
+@container ted (max-width:475px){
+#ted-notes .td .hero{padding:15px;min-height:0}
+#ted-notes .td .hero .art{width:22%;right:2%;top:6px}
+#ted-notes .td .hero .dek{max-width:100%}
+#ted-notes .td .hero h1{font-size:19px;max-width:100%;margin:11px 0 7px}
+#ted-notes .td .endrow{gap:1px}
+#ted-notes .td .endrow button{padding-inline:1px;font-size:12px}
+#ted-notes .td .titleline h2{font-size:16px;gap:5px}
+#ted-notes .td .index{columns:1}
+#ted-notes .td .readfoot .trans{padding-inline:2px}
+#ted-notes .td .topic button.openq{font-size:13px}
+#ted-notes .td .titleline{gap:3px}
+#ted-notes .td .pager{font-size:11px;gap:3px}
+#ted-notes .td .titleline small{font-size:11px}
+}
+@container ted (max-width:380px){
+#ted-notes .td .hero .art{width:51px;right:3px;top:0}
+#ted-notes .td .hero h1{font-size:18px}
+#ted-notes .td .canvas{padding-inline:11px}
+#ted-notes .td .hero .kicker{font-size:10px}
+#ted-notes .td .date{font-size:11px}
+}
+@media(pointer:coarse){
+#ted-notes .td :is(.nv,.groupname,.ico,.trans,.tocbtn,.openq,.go){min-height:44px}
+#ted-notes .td .ico{min-width:44px}
+#ted-notes .td .find input{font-size:16px}
+#ted-notes .td.menu{min-height:890px}
+}

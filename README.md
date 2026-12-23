@@ -1,5 +1,7 @@
 # Ted 的技术博客
 
+[博客首页](https://ted0924.github.io/tech-blog/) · [18 个专题，180 道 Agent 面试问答](https://ted0924.github.io/tech-blog/#/guide)
+
 我在这里记录开发 AI Agent 时遇到的问题，用源码、可运行的例子和对照实验解释设计取舍。
 
 ## Agent 开发面试指南
