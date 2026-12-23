@@ -108,7 +108,12 @@ function read(id){
  const details='<div class="readfoot readnav">'+prev+'<button class="trans" data-cat="'+unit(c)+'">本篇目录</button>'+next+'</div>';
  const other=series(c).filter(i=>i!==id);
  const extra=deepPage?'':'<h2 class="readmore">同专题阅读</h2>'+[...other.filter(i=>i>id),...other.filter(i=>i<id)].slice(0,5).map(i=>row(i,i%10+1,false)).join('');
- canvas.innerHTML='<article class="reading '+(id===180?'intro':'')+'"><div class="readhead">'+back+(id<180?mark(id):'<span class="date">Ted0924 · 2026.12.23</span>')+'</div><button class="kicker jump" data-cat="'+unit(c)+'">'+chapters[c]+'　/　'+label+'</button><h1>'+a.title+'</h1><div class="bodytext">'+a.content+'</div>'+details+extra+'</article>';
+ const links=order.map(i=>{
+  const number=i===180?'开篇':i===181?'小结':pad(i%10+1);
+  return '<button class="tocbtn" data-go="'+i+'" aria-current="'+(i===id)+'"><span>'+number+'</span><span>'+items[i].title+'</span></button>';
+ }).join('');
+ const rail='<nav class="chapter-rail" aria-label="本篇目录"><h2>本篇目录</h2>'+links+'</nav>';
+ canvas.innerHTML='<div class="readgrid"><article class="reading '+(id===180?'intro':'')+'"><div class="readhead">'+back+(id<180?mark(id):'<span class="date">Ted0924 · 2026.12.23</span>')+'</div><button class="kicker jump" data-cat="'+unit(c)+'">'+chapters[c]+'　/　'+label+'</button><h1>'+a.title+'</h1><div class="bodytext">'+a.content+'</div>'+details+'<div class="related-reading">'+extra+'</div></article>'+rail+'</div>';
  if(id===180){
   const logs=canvas.querySelectorAll('pre code');
   logs[1].innerHTML='<span class="widecode">'+logs[1].innerHTML+'</span><span class="smallcode">task.state / metadata.runtimeStatus<br>Worker A   completed   completed<br>Worker B   completed   failed</span>';
@@ -126,7 +131,7 @@ function showList(){
  const results=s.q?all.filter(i=>norm(items[i].title+chapters[items[i].c]+items[i].body).includes(norm(s.q))):home?picks:cat==='star'?s.stars:one?series(section):ids.flatMap(series);
  const count=results.length,size=home?7:10,pages=Math.max(1,Math.ceil(count/size));s.page=Math.min(pages-1,s.page);
  let top;
- if(home)top='<div class="hero"><div class="kicker">Agent 开发面试指南　/　01</div><h1>从 Deep Research 拆解<br>10 道 Agent 面试题</h1><div class="dek">两个 Worker 都显示 completed，为什么一个失败了？</div><div class="action"><button class="go" data-go="180">开始阅读 '+ic('arrow')+'</button><div class="date">2026.12.23</div></div></div>';
+ if(home)top='<div class="hero"><div class="kicker">Agent 开发面试指南　/　01</div><h1>从 Deep Research 拆解 <br>10 道 Agent 面试题</h1><div class="dek">两个 Worker 都显示 completed，为什么一个失败了？</div><div class="action"><button class="go" data-go="180">开始阅读 '+ic('arrow')+'</button><div class="date">2026.12.23</div></div></div>';
  else if(s.q)top=head('搜索结果','在全部专题的题目和正文中查找');
  else if(cat==='star')top=head('我的收藏','收藏的面试问题');
  else if(one)top=head(chapters[section],topics[groupId(section)][1]+'　/　Agent 开发面试指南');
